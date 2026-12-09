@@ -92,4 +92,8 @@ public class NativeGeofenceApiImpl: NSObject, NativeGeofenceApi {
         log.debug("Removed \(removedCount) geofence(s).")
         completion(.success(()))
     }
+
+    func setAndroidNotificationSettings(settings: AndroidNotificationSettingsWire) throws {
+        // Android only.
+    }
 }

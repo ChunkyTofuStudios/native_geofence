@@ -11,6 +11,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.chunkytofustudios.native_geofence.Constants
 import com.chunkytofustudios.native_geofence.generated.ActiveGeofenceWire
+import com.chunkytofustudios.native_geofence.generated.AndroidNotificationSettingsWire
 import com.chunkytofustudios.native_geofence.generated.FlutterError
 import com.chunkytofustudios.native_geofence.generated.GeofenceWire
 import com.chunkytofustudios.native_geofence.generated.NativeGeofenceApi
@@ -20,6 +21,7 @@ import com.chunkytofustudios.native_geofence.receivers.NativeGeofenceBroadcastRe
 import com.chunkytofustudios.native_geofence.util.ActiveGeofenceWires
 import com.chunkytofustudios.native_geofence.util.GeofenceWires
 import com.chunkytofustudios.native_geofence.util.NativeGeofencePersistence
+import com.chunkytofustudios.native_geofence.util.Notifications
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.location.GeofenceStatusCodes
 import com.google.android.gms.location.GeofencingRequest
@@ -49,6 +51,11 @@ class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
         callback: (Result<Unit>) -> Unit
     ) {
         createGeofenceHelper(geofence, true, callback)
+    }
+
+    override fun setAndroidNotificationSettings(settings: AndroidNotificationSettingsWire) {
+        Notifications.saveSettings(context, settings)
+        Log.d(TAG, "Saved notification settings.")
     }
 
     override fun reCreateAfterReboot() {
