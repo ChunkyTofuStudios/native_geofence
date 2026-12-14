@@ -11,6 +11,7 @@
   * Add the `android.intent.action.MY_PACKAGE_REPLACED` action to its intent filter in your `AndroidManifest.xml` (see the README).
   * It now ignores broadcasts other than `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED`, which only the system can send, so other apps can no longer make it re-create geofences.
 * Android: Documents that `AndroidGeofenceSettings.initialTriggers` fire again when geofences are re-created after a reboot or an app update, or with `reCreateAfterReboot()`.
+* Android: Fixes `promoteToForeground()` crashing the app when Android refuses to start the foreground service, e.g. with a `SecurityException` for a `location` foreground service when location access isn't available, or a `ForegroundServiceStartNotAllowedException`. The callback now keeps running as a background service.
 * Android: Removes the unused `play-services-maps` dependency (found in the fork of [thebigtank](https://github.com/thebigtank))
 * Android: Fixes a geofence callback that never completes, e.g. because its function was renamed or moved in an app update, blocking every later callback for up to 10 minutes. As on iOS, events stop waiting for a callback that has not completed after 60 seconds.
 * Removes force unwraps (`!`) from the plugin. `NativeGeofenceBackgroundManager.instance` now throws its documented `AssertionError` outside of geofence callbacks in release builds too, instead of a null check error.
