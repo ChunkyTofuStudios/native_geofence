@@ -56,6 +56,20 @@ class AndroidGeofenceSettingsWire {
   });
 }
 
+class AndroidNotificationSettingsWire {
+  final String? channelName;
+  final String? title;
+  final String? text;
+  final String? smallIcon;
+
+  const AndroidNotificationSettingsWire({
+    this.channelName,
+    this.title,
+    this.text,
+    this.smallIcon,
+  });
+}
+
 class GeofenceWire {
   final String id;
   final LocationWire location;
@@ -185,6 +199,10 @@ abstract class NativeGeofenceApi {
 
   @async
   void removeAllGeofences();
+
+  void setAndroidNotificationSettings({
+    required AndroidNotificationSettingsWire settings,
+  });
 }
 
 @HostApi()

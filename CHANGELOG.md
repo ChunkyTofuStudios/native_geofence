@@ -1,5 +1,6 @@
 ## 1.6.0
 
+* Android: Adds `NativeGeofenceManager.setAndroidNotificationSettings()` to customize the notification shown while a geofence callback runs as a foreground service, and on Android 11 and lower while any geofence callback runs: its title, text, small icon and channel name. Previously it was always in English with the app icon.
 * Android: Raises `minSdkVersion` from 23 to 24, Flutter's default. Apps that set 23 need to raise it.
 * Android: Fixes geofence callbacks failing on Android 7 (API 24-25), where the plugin called notification and foreground service APIs that only exist on Android 8+ (found in the forks of [danqulogy](https://github.com/danqulogy) and [yarith28](https://github.com/yarith28))
 * Android: Fixes a failed geofence callback (e.g. one whose callback dispatcher can't be found) causing every later callback to be skipped, until no geofence event arrived for about a day (found in the fork of [yarith28](https://github.com/yarith28))

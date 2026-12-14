@@ -318,6 +318,61 @@ class AndroidGeofenceSettingsWire {
   int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
 }
 
+class AndroidNotificationSettingsWire {
+  AndroidNotificationSettingsWire({
+    this.channelName,
+    this.title,
+    this.text,
+    this.smallIcon,
+  });
+
+  String? channelName;
+
+  String? title;
+
+  String? text;
+
+  String? smallIcon;
+
+  List<Object?> _toList() {
+    return <Object?>[channelName, title, text, smallIcon];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static AndroidNotificationSettingsWire decode(Object result) {
+    result as List<Object?>;
+    return AndroidNotificationSettingsWire(
+      channelName: result[0] as String?,
+      title: result[1] as String?,
+      text: result[2] as String?,
+      smallIcon: result[3] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! AndroidNotificationSettingsWire ||
+        other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(channelName, other.channelName) &&
+        _deepEquals(title, other.title) &&
+        _deepEquals(text, other.text) &&
+        _deepEquals(smallIcon, other.smallIcon);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+}
+
 class GeofenceWire {
   GeofenceWire({
     required this.id,
@@ -542,14 +597,17 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is AndroidGeofenceSettingsWire) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is GeofenceWire) {
+    } else if (value is AndroidNotificationSettingsWire) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is ActiveGeofenceWire) {
+    } else if (value is GeofenceWire) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is GeofenceCallbackParamsWire) {
+    } else if (value is ActiveGeofenceWire) {
       buffer.putUint8(136);
+      writeValue(buffer, value.encode());
+    } else if (value is GeofenceCallbackParamsWire) {
+      buffer.putUint8(137);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -572,10 +630,12 @@ class _PigeonCodec extends StandardMessageCodec {
       case 133:
         return AndroidGeofenceSettingsWire.decode(readValue(buffer)!);
       case 134:
-        return GeofenceWire.decode(readValue(buffer)!);
+        return AndroidNotificationSettingsWire.decode(readValue(buffer)!);
       case 135:
-        return ActiveGeofenceWire.decode(readValue(buffer)!);
+        return GeofenceWire.decode(readValue(buffer)!);
       case 136:
+        return ActiveGeofenceWire.decode(readValue(buffer)!);
+      case 137:
         return GeofenceCallbackParamsWire.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -725,6 +785,28 @@ class NativeGeofenceApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
+  Future<void> setAndroidNotificationSettings({
+    required AndroidNotificationSettingsWire settings,
+  }) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.native_geofence.NativeGeofenceApi.setAndroidNotificationSettings$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[settings],
+    );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(

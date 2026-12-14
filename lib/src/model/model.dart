@@ -45,6 +45,46 @@ class IosGeofenceSettings {
 }
 
 /// Android specific Geofence settings.
+/// Android only: the notification Android shows while a geofence callback
+/// runs as a foreground service (see
+/// `NativeGeofenceBackgroundManager.promoteToForeground()`), and on Android 11
+/// and lower while any geofence callback runs.
+///
+/// Fields left `null` keep the plugin's defaults.
+class AndroidNotificationSettings {
+  /// Name of the notification channel, shown in the app's notification
+  /// settings.
+  final String? channelName;
+
+  /// Title of the notification.
+  final String? title;
+
+  /// Text of the notification.
+  final String? text;
+
+  /// Name of a drawable (or mipmap) resource of the app for the notification's
+  /// small icon, e.g. `ic_notification` for `res/drawable/ic_notification.png`.
+  /// Defaults to the `ic_launcher` mipmap.
+  final String? smallIcon;
+
+  const AndroidNotificationSettings({
+    this.channelName,
+    this.title,
+    this.text,
+    this.smallIcon,
+  });
+
+  @override
+  String toString() {
+    return 'AndroidNotificationSettings('
+        'channelName: $channelName, '
+        'title: $title, '
+        'text: $text, '
+        'smallIcon: $smallIcon'
+        ')';
+  }
+}
+
 class AndroidGeofenceSettings {
   /// Sets the geofence behavior at the moment when the geofences are added.
   /// For example, listing [GeofenceEvent.enter] here will trigger the Geofence

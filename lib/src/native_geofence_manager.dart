@@ -172,4 +172,22 @@ class NativeGeofenceManager {
   Future<void> removeAllGeofences() async => _api
       .removeAllGeofences()
       .catchError(NativeGeofenceExceptionMapper.catchError<void>);
+
+  /// Android only: customize the notification Android shows while a geofence
+  /// callback runs as a foreground service, and on Android 11 and lower while
+  /// any geofence callback runs. See [AndroidNotificationSettings].
+  ///
+  /// The settings are saved, so they also apply when the app is not running.
+  /// Call it again to change them, e.g. when the app's language changes.
+  /// On iOS this does nothing.
+  ///
+  /// Throws [NativeGeofenceException].
+  Future<void> setAndroidNotificationSettings(
+    AndroidNotificationSettings settings,
+  ) async {
+    if (isIos) return;
+    return _api
+        .setAndroidNotificationSettings(settings: settings.toWire())
+        .catchError(NativeGeofenceExceptionMapper.catchError<void>);
+  }
 }

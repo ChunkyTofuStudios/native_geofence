@@ -40,6 +40,17 @@ extension AndroidGeofenceSettingsMapper on AndroidGeofenceSettings {
   }
 }
 
+extension AndroidNotificationSettingsMapper on AndroidNotificationSettings {
+  AndroidNotificationSettingsWire toWire() {
+    return AndroidNotificationSettingsWire(
+      channelName: channelName,
+      title: title,
+      text: text,
+      smallIcon: smallIcon,
+    );
+  }
+}
+
 extension AndroidGeofenceSettingsWireMapper on AndroidGeofenceSettingsWire {
   AndroidGeofenceSettings fromWire() {
     final expirationDurationMillis = this.expirationDurationMillis;

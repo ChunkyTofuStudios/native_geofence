@@ -262,6 +262,21 @@ NativeGeofenceBackgroundManager.instance.demoteToBackground();
 
 *Note: Most tasks that complete in a few seconds, such as sending a notification, don't require your callback to run in a foreground service.*
 
+While the foreground service runs, Android shows a notification. You can set its title, text, small icon and channel name, e.g. in your app's language, with:
+
+```dart
+await NativeGeofenceManager.instance.setAndroidNotificationSettings(
+  const AndroidNotificationSettings(
+    channelName: 'Location checks',
+    title: 'My App',
+    text: 'Checking your location…',
+    smallIcon: 'ic_notification', // res/drawable/ic_notification.png
+  ),
+);
+```
+
+The settings are saved, so they also apply to callbacks that run while your app is not running. Call it again to change them, e.g. when your app's language changes. The same notification is shown while any geofence callback runs on Android 11 and lower.
+
 *Warning: This functionality is not well tested. Please report any bugs you find.*
 
 On Android 14+ the foreground service needs a [foreground service type](https://developer.android.com/develop/background-work/services/fgs/service-types) and that type's permission, or your app crashes when you call `promoteToForeground()`. The [Android setup](#android) steps use `location`, which fits geofencing apps because they already hold the location permissions it requires. To use a different type, change `android:foregroundServiceType` and replace `FOREGROUND_SERVICE_LOCATION` with that type's permission. Google Play also requires you to [declare your foreground service types](https://support.google.com/googleplay/android-developer/answer/13392821) in the Play Console.
