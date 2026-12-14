@@ -37,7 +37,22 @@ class NativeGeofenceForegroundService : Service() {
                 acquire(WAKE_LOCK_TIMEOUT.inWholeMilliseconds)
             }
         }
-        startForeground(NOTIFICATION_ID, notification)
+        try {
+            startForeground(NOTIFICATION_ID, notification)
+        } catch (e: Exception) {
+            // Android may refuse to start the foreground service, e.g. a
+            // SecurityException when the manifest declares
+            // foregroundServiceType="location" and location services are off
+            // (Android 14+), or ForegroundServiceStartNotAllowedException when
+            // the app is not allowed to start one from the background (Android
+            // 12+). Uncaught, this crashes the whole process, including the
+            // geofence callback that asked to be promoted. Stop instead: the
+            // callback keeps running as a background service.
+            Log.e(TAG, "Could not start foreground service: $e")
+            releaseWakeLock()
+            stopSelf()
+            return
+        }
 
         Log.d(TAG, "Foreground service started with notification ID=$NOTIFICATION_ID.")
     }
