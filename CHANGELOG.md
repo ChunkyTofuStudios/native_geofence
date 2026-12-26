@@ -1,3 +1,19 @@
+## 1.6.1
+
+* Android: Please set `android:exported="false"` on both receivers in your `AndroidManifest.xml` (see the [setup instructions](https://github.com/ChunkyTofuStudios/native_geofence#android)). While exported, other apps can send your app fake geofence events [#69](https://github.com/ChunkyTofuStudios/native_geofence/issues/69)
+* Android: Fixes geofences still being lost after an app update, because Google Play services could remove them again right after `NativeGeofenceRebootBroadcastReceiver` re-created them [#65](https://github.com/ChunkyTofuStudios/native_geofence/issues/65)
+* Android: `initialize()` now re-creates geofences that Google Play services has removed, e.g. after restoring the app from a backup, or after an app update if your manifest doesn't have the `MY_PACKAGE_REPLACED` action [#65](https://github.com/ChunkyTofuStudios/native_geofence/issues/65)
+* Android: Re-creating geofences no longer triggers their `initialTriggers` again, and `reCreateAfterReboot()` now completes when the geofences are re-created, or throws a `NativeGeofenceException` if they can't be [#68](https://github.com/ChunkyTofuStudios/native_geofence/issues/68)
+* Android: `demoteToBackground()` now does nothing in a callback that isn't promoted, instead of starting the foreground service, which could throw. Documents when `promoteToForeground()` can fail [#66](https://github.com/ChunkyTofuStudios/native_geofence/issues/66)
+* Android: The foreground service now stops when a promoted callback completes or fails without calling `demoteToBackground()`, and keeps running while another callback is still promoted [#67](https://github.com/ChunkyTofuStudios/native_geofence/issues/67)
+* Android: Documents that a callback can run more than once for the same event, and how to detect it [#70](https://github.com/ChunkyTofuStudios/native_geofence/issues/70)
+* iOS: Creating a geofence with `initialTrigger: true` no longer triggers an exit event when outside of it, and no event is triggered twice when a geofence is created again or launches the app [#72](https://github.com/ChunkyTofuStudios/native_geofence/issues/72)
+* iOS: The app now asks iOS for background time while a geofence callback runs. Previously iOS could suspend it after about 10 seconds [#71](https://github.com/ChunkyTofuStudios/native_geofence/issues/71)
+* iOS: Reading the registered geofences no longer blocks the main thread, which could freeze the app at launch (reported by [maarten-nem](https://github.com/maarten-nem)) [#77](https://github.com/ChunkyTofuStudios/native_geofence/issues/77)
+* iOS: No longer keeps an unused Flutter engine in memory when the callback dispatcher can't be found [#73](https://github.com/ChunkyTofuStudios/native_geofence/issues/73)
+* Fixes a geofence callback that throws a `PlatformException` crashing the app on iOS, or blocking later callbacks on Android. Errors thrown by callbacks are now logged, and a callback that was renamed or moved is reported as `callbackNotFound` [#74](https://github.com/ChunkyTofuStudios/native_geofence/issues/74)
+* `createGeofence()` now calls `initialize()` if you haven't, instead of creating a geofence whose events are dropped [#74](https://github.com/ChunkyTofuStudios/native_geofence/issues/74)
+
 ## 1.6.0
 
 * Android: Adds `NativeGeofenceManager.setAndroidNotificationSettings()` to customize the notification shown while a geofence callback runs as a foreground service, and on Android 11 and lower while any geofence callback runs: its title, text, small icon and channel name. `resetAndroidNotificationSettings()` goes back to the defaults. Previously it was always in English with the app icon.

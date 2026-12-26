@@ -25,10 +25,9 @@ class Location {
 
 /// iOS specific Geofence settings.
 class IosGeofenceSettings {
-  /// Whether a geofence event should trigger immediately when the geofence is
-  /// added.
-  /// For example, setting this to true will trigger an [GeofenceEvent.enter]
-  /// event if the user is already inside the geofence.
+  /// Whether a [GeofenceEvent.enter] event should trigger immediately when the
+  /// geofence is added, if the user is already inside the geofence.
+  /// No event is triggered if the user is outside the geofence.
   /// Don't worry: This initial trigger only happens when the geofence is
   /// created and NOT every time the plugin is initialized.
   ///
@@ -90,12 +89,8 @@ class AndroidGeofenceSettings {
   /// For example, listing [GeofenceEvent.enter] here will trigger the Geofence
   /// immediately if the user is already inside the geofence.
   /// Don't worry: This initial trigger only happens when the geofence is
-  /// created and NOT every time the plugin is initialized.
-  ///
-  /// However, geofences are created again after a device reboot, after an app
-  /// update, and when calling `NativeGeofenceManager.reCreateAfterReboot()`.
-  /// The initial triggers then fire again for geofences the user is already
-  /// inside.
+  /// created and NOT every time the plugin is initialized, or the geofence is
+  /// re-created after e.g. a device reboot.
   final Set<GeofenceEvent> initialTriggers;
 
   /// The geofence will be removed automatically after this period of time.

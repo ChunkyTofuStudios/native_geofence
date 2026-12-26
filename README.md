@@ -62,9 +62,9 @@ See the [example plugin](https://github.com/ChunkyTofuStudios/native_geofence/bl
 ```xml
 <!-- Used by plugin: native_geofence -->
 <receiver android:name="com.chunkytofustudios.native_geofence.receivers.NativeGeofenceBroadcastReceiver"
-          android:exported="true"/>
+          android:exported="false"/>
 <receiver android:name="com.chunkytofustudios.native_geofence.receivers.NativeGeofenceRebootBroadcastReceiver"
-          android:exported="true">
+          android:exported="false">
     <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED"></action>
         <action android:name="android.intent.action.MY_PACKAGE_REPLACED"></action>
@@ -75,7 +75,7 @@ See the [example plugin](https://github.com/ChunkyTofuStudios/native_geofence/bl
           android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
 ```
 
-*Explanation: The `NativeGeofenceBroadcastReceiver` is used to listen for geofence events the Android OS sends. The `NativeGeofenceRebootBroadcastReceiver` runs after device reboot and after your app is updated, and re-registers geofences (this is required since Android doesn't retain them). Finally, `NativeGeofenceForegroundService` is utilized when you want to run a foreground service when handling a geofence callback. Its `foregroundServiceType` is required on Android 14+ (see [Foreground work](#android-only-foreground-work)).*
+*Explanation: The `NativeGeofenceBroadcastReceiver` is used to listen for geofence events the Android OS sends. The `NativeGeofenceRebootBroadcastReceiver` runs after device reboot and after your app is updated, and re-registers geofences (this is required since Android doesn't retain them). Neither has to be `exported`, since these events come from the system. Finally, `NativeGeofenceForegroundService` is utilized when you want to run a foreground service when handling a geofence callback. Its `foregroundServiceType` is required on Android 14+ (see [Foreground work](#android-only-foreground-work)).*
 
 4. In the same file declare the neccesary permissions before the `<application ...` line:
 
@@ -250,6 +250,8 @@ await NativeGeofenceManager.instance.createGeofence(zone1, geofenceTriggered);
 
 *Note: You can also call `NativeGeofenceManager` methods (e.g. to create or remove geofences) within a geofence callback. Callbacks are processed one at a time, so events triggered while a callback is running will be delivered after it completes. Events stop waiting for a callback that has not completed 60 seconds after it started (on iOS including time the app spent suspended), so make sure your callbacks always complete, e.g. by using timeouts for network requests. On Android, run callbacks that take longer as a [foreground service](#android-only-foreground-work).*
 
+*Note: On Android a callback can run more than once for the same event, because it is run again if the system stops it before it completes. If that matters to your app, e.g. because it counts visits, ignore events whose geofence IDs, `event` and `triggeredAt` you have already handled.*
+
 #### [Android only] Foreground work
 
 If you need to access certain APIs or run a long job in your geofence callback you can promote the runner to a foreground service. You have access to the following functions when running within a geofence callback:
@@ -264,6 +266,8 @@ try {
 // Do a lot of work or access live location?
 await NativeGeofenceBackgroundManager.instance.demoteToBackground();
 ```
+
+Promote at the start of your callback: Android 12+ only allows [starting a foreground service from the background](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start) shortly after a geofence event, so `promoteToForeground()` can throw for a callback that has been running for a while or had to wait for another one. Apps that the user [disabled battery optimization](#android) for are exempt from this.
 
 *Note: Most tasks that complete in a few seconds, such as sending a notification, don't require your callback to run in a foreground service.*
 
@@ -352,8 +356,7 @@ Pull requests are welcome.
 
 ## Known Issues
 
-* **iOS:** After reboot, the first geofence event is triggered twice, one immediatly after the other. We recommend checking the last trigger time of a geofence in your app to discard duplicates.
-* **Android:** Geofences are re-created after reboot, after an app update, and when calling `reCreateAfterReboot()`, which applies their `initialTriggers` again: e.g. with `initialTriggers: {GeofenceEvent.enter}` you get another enter event for each geofence the user is already inside.
+* **Android:** Geofences created while the device's location is turned off can stay inactive after it is turned on. Check that location is on before creating them.
 * **Android:** The emulator does not trigger geofence events if there are no apps accessing the device location. This is an [emulator issue](https://www.b4x.com/android/forum/threads/solved-sanity-check-does-the-android-emulator-work-with-geofences.139196/page-2#post-881415). As a workaround you can open Google Maps to get a location fix which will in turn trigger the geofence.
 
 ## Author
