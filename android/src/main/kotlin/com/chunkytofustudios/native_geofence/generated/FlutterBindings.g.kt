@@ -398,6 +398,52 @@ data class AndroidGeofenceSettingsWire (
 }
 
 /** Generated class from Pigeon that represents data sent in messages. */
+data class AndroidNotificationSettingsWire (
+  val channelName: String? = null,
+  val title: String? = null,
+  val text: String? = null,
+  val smallIcon: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): AndroidNotificationSettingsWire {
+      val channelName = pigeonVar_list[0] as String?
+      val title = pigeonVar_list[1] as String?
+      val text = pigeonVar_list[2] as String?
+      val smallIcon = pigeonVar_list[3] as String?
+      return AndroidNotificationSettingsWire(channelName, title, text, smallIcon)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      channelName,
+      title,
+      text,
+      smallIcon,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as AndroidNotificationSettingsWire
+    return FlutterBindingsPigeonUtils.deepEquals(this.channelName, other.channelName) && FlutterBindingsPigeonUtils.deepEquals(this.title, other.title) && FlutterBindingsPigeonUtils.deepEquals(this.text, other.text) && FlutterBindingsPigeonUtils.deepEquals(this.smallIcon, other.smallIcon)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + FlutterBindingsPigeonUtils.deepHash(this.channelName)
+    result = 31 * result + FlutterBindingsPigeonUtils.deepHash(this.title)
+    result = 31 * result + FlutterBindingsPigeonUtils.deepHash(this.text)
+    result = 31 * result + FlutterBindingsPigeonUtils.deepHash(this.smallIcon)
+    return result
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
 data class GeofenceWire (
   val id: String,
   val location: LocationWire,
@@ -584,15 +630,20 @@ private open class FlutterBindingsPigeonCodec : StandardMessageCodec() {
       }
       134.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          GeofenceWire.fromList(it)
+          AndroidNotificationSettingsWire.fromList(it)
         }
       }
       135.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ActiveGeofenceWire.fromList(it)
+          GeofenceWire.fromList(it)
         }
       }
       136.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          ActiveGeofenceWire.fromList(it)
+        }
+      }
+      137.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           GeofenceCallbackParamsWire.fromList(it)
         }
@@ -622,16 +673,20 @@ private open class FlutterBindingsPigeonCodec : StandardMessageCodec() {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is GeofenceWire -> {
+      is AndroidNotificationSettingsWire -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is ActiveGeofenceWire -> {
+      is GeofenceWire -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is GeofenceCallbackParamsWire -> {
+      is ActiveGeofenceWire -> {
         stream.write(136)
+        writeValue(stream, value.toList())
+      }
+      is GeofenceCallbackParamsWire -> {
+        stream.write(137)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -649,6 +704,7 @@ interface NativeGeofenceApi {
   fun getGeofences(): List<ActiveGeofenceWire>
   fun removeGeofenceById(id: String, callback: (Result<Unit>) -> Unit)
   fun removeAllGeofences(callback: (Result<Unit>) -> Unit)
+  fun setAndroidNotificationSettings(settings: AndroidNotificationSettingsWire)
 
   companion object {
     /** The codec used by NativeGeofenceApi. */
@@ -773,6 +829,24 @@ interface NativeGeofenceApi {
                 reply.reply(FlutterBindingsPigeonUtils.wrapResult(null))
               }
             }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.native_geofence.NativeGeofenceApi.setAndroidNotificationSettings$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val settingsArg = args[0] as AndroidNotificationSettingsWire
+            val wrapped: List<Any?> = try {
+              api.setAndroidNotificationSettings(settingsArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              FlutterBindingsPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)
