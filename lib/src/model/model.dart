@@ -44,7 +44,6 @@ class IosGeofenceSettings {
   }
 }
 
-/// Android specific Geofence settings.
 /// Android only: the notification Android shows while a geofence callback
 /// runs as a foreground service (see
 /// `NativeGeofenceBackgroundManager.promoteToForeground()`), and on Android 11
@@ -85,6 +84,7 @@ class AndroidNotificationSettings {
   }
 }
 
+/// Android specific Geofence settings.
 class AndroidGeofenceSettings {
   /// Sets the geofence behavior at the moment when the geofences are added.
   /// For example, listing [GeofenceEvent.enter] here will trigger the Geofence

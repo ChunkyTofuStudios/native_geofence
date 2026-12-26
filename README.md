@@ -275,7 +275,7 @@ await NativeGeofenceManager.instance.setAndroidNotificationSettings(
 );
 ```
 
-The settings are saved, so they also apply to callbacks that run while your app is not running. Call it again to change them, e.g. when your app's language changes. The same notification is shown while any geofence callback runs on Android 11 and lower.
+The settings are saved, so they also apply to callbacks that run while your app is not running. Call it again to change them, e.g. when your app's language changes, or call `resetAndroidNotificationSettings()` to go back to the defaults. The same notification is shown while any geofence callback runs on Android 11 and lower.
 
 *Warning: This functionality is not well tested. Please report any bugs you find.*
 

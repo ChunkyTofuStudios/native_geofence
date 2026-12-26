@@ -190,4 +190,13 @@ class NativeGeofenceManager {
         .setAndroidNotificationSettings(settings: settings.toWire())
         .catchError(NativeGeofenceExceptionMapper.catchError<void>);
   }
+
+  /// Android only: go back to the default notification, undoing
+  /// [setAndroidNotificationSettings].
+  ///
+  /// On iOS this does nothing.
+  ///
+  /// Throws [NativeGeofenceException].
+  Future<void> resetAndroidNotificationSettings() =>
+      setAndroidNotificationSettings(const AndroidNotificationSettings());
 }
