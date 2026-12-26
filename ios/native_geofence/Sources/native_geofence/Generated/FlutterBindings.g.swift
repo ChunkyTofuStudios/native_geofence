@@ -685,9 +685,9 @@ class FlutterBindingsPigeonCodec: FlutterStandardMessageCodec, @unchecked Sendab
 protocol NativeGeofenceApi {
   func initialize(callbackDispatcherHandle: Int64) throws
   func createGeofence(geofence: GeofenceWire, completion: @escaping (Result<Void, Error>) -> Void)
-  func reCreateAfterReboot() throws
-  func getGeofenceIds() throws -> [String]
-  func getGeofences() throws -> [ActiveGeofenceWire]
+  func reCreateAfterReboot(completion: @escaping (Result<Void, Error>) -> Void)
+  func getGeofenceIds(completion: @escaping (Result<[String], Error>) -> Void)
+  func getGeofences(completion: @escaping (Result<[ActiveGeofenceWire], Error>) -> Void)
   func removeGeofenceById(id: String, completion: @escaping (Result<Void, Error>) -> Void)
   func removeAllGeofences(completion: @escaping (Result<Void, Error>) -> Void)
   func setAndroidNotificationSettings(settings: AndroidNotificationSettingsWire) throws
@@ -734,11 +734,13 @@ class NativeGeofenceApiSetup {
     let reCreateAfterRebootChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_geofence.NativeGeofenceApi.reCreateAfterReboot\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       reCreateAfterRebootChannel.setMessageHandler { _, reply in
-        do {
-          try api.reCreateAfterReboot()
-          reply(wrapResult(nil))
-        } catch {
-          reply(wrapError(error))
+        api.reCreateAfterReboot { result in
+          switch result {
+          case .success:
+            reply(wrapResult(nil))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
         }
       }
     } else {
@@ -747,11 +749,13 @@ class NativeGeofenceApiSetup {
     let getGeofenceIdsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_geofence.NativeGeofenceApi.getGeofenceIds\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       getGeofenceIdsChannel.setMessageHandler { _, reply in
-        do {
-          let result = try api.getGeofenceIds()
-          reply(wrapResult(result))
-        } catch {
-          reply(wrapError(error))
+        api.getGeofenceIds { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
         }
       }
     } else {
@@ -760,11 +764,13 @@ class NativeGeofenceApiSetup {
     let getGeofencesChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_geofence.NativeGeofenceApi.getGeofences\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       getGeofencesChannel.setMessageHandler { _, reply in
-        do {
-          let result = try api.getGeofences()
-          reply(wrapResult(result))
-        } catch {
-          reply(wrapError(error))
+        api.getGeofences { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
         }
       }
     } else {

@@ -118,10 +118,11 @@ class NativeGeofenceBackgroundApiImpl: NativeGeofenceBackgroundApi {
             }
         }
         api.geofenceTriggered(params: params, completion: { result in
-            if case .success = result {
+            switch result {
+            case .success:
                 self.log.debug("Geofence trigger event for IDs=[\(NativeGeofenceBackgroundApiImpl.geofenceIds(params))] processed successfully.")
-            } else {
-                self.log.error("Geofence trigger event for IDs=[\(NativeGeofenceBackgroundApiImpl.geofenceIds(params))] failed.")
+            case .failure(let error):
+                self.log.error("Geofence trigger event for IDs=[\(NativeGeofenceBackgroundApiImpl.geofenceIds(params))] failed: \(error.localizedDescription)")
             }
             objc_sync_enter(self)
             self.callbacksInFlight -= 1
