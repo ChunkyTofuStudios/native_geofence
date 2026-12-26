@@ -22,11 +22,11 @@ import 'package:pigeon/pigeon.dart';
 /// See the helpful illustration at:
 /// https://developer.android.com/develop/sensors-and-location/location/geofencing
 enum GeofenceEvent {
-  enter(),
-  exit(),
+  enter,
+  exit,
 
   /// Not supported on iOS.
-  dwell(),
+  dwell,
 }
 
 class LocationWire {
@@ -185,7 +185,7 @@ enum NativeGeofenceErrorCode {
 abstract class NativeGeofenceApi {
   void initialize({required int callbackDispatcherHandle});
 
-  @async
+  @asyncCallback
   void createGeofence({required GeofenceWire geofence});
 
   void reCreateAfterReboot();
@@ -194,10 +194,10 @@ abstract class NativeGeofenceApi {
 
   List<ActiveGeofenceWire> getGeofences();
 
-  @async
+  @asyncCallback
   void removeGeofenceById({required String id});
 
-  @async
+  @asyncCallback
   void removeAllGeofences();
 
   void setAndroidNotificationSettings({
@@ -209,7 +209,7 @@ abstract class NativeGeofenceApi {
 abstract class NativeGeofenceBackgroundApi {
   void triggerApiInitialized();
 
-  @async
+  @asyncCallback
   void promoteToForeground();
 
   void demoteToBackground();
@@ -217,6 +217,6 @@ abstract class NativeGeofenceBackgroundApi {
 
 @FlutterApi()
 abstract class NativeGeofenceTriggerApi {
-  @async
+  @asyncCallback
   void geofenceTriggered(GeofenceCallbackParamsWire params);
 }

@@ -16,6 +16,9 @@
 * Android: Removes the unused `play-services-maps` dependency (found in the fork of [thebigtank](https://github.com/thebigtank))
 * Android: Fixes a geofence callback that never completes, e.g. because its function was renamed or moved in an app update, blocking every later callback for up to 10 minutes. As on iOS, events stop waiting for a callback that has not completed after 60 seconds.
 * Removes force unwraps (`!`) from the plugin. `NativeGeofenceBackgroundManager.instance` now throws its documented `AssertionError` outside of geofence callbacks in release builds too, instead of a null check error.
+* Supports Flutter 3.50. The minimum is still Flutter 3.44/Dart 3.12, with AGP 8 or 9.
+* No longer imports the deprecated `package:flutter/material.dart`.
+* Android: Upgrades `androidx.work` to 2.10.5. The plugin's Android dependencies are minimum versions, so your app can use newer ones.
 
 ## 1.5.1
 
