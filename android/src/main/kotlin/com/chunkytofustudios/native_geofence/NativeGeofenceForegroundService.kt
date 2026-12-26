@@ -3,6 +3,7 @@ package com.chunkytofustudios.native_geofence
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
@@ -19,6 +20,31 @@ class NativeGeofenceForegroundService : Service() {
         private const val NOTIFICATION_ID = 938130
 
         private val WAKE_LOCK_TIMEOUT = 5.minutes
+
+        // promoteToForeground() calls waiting for the service to start. Main thread only.
+        private val pendingPromotions = mutableListOf<(Result<Unit>) -> Unit>()
+
+        /// Starts the service. [callback] gets a failure if Android refuses it.
+        fun promote(context: Context, callback: (Result<Unit>) -> Unit) {
+            val intent = Intent(context, NativeGeofenceForegroundService::class.java)
+            try {
+                val component =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+                    else context.startService(intent)
+                checkNotNull(component) { "NativeGeofenceForegroundService is not in the manifest." }
+            } catch (e: Exception) {
+                callback(Result.failure(e))
+                return
+            }
+            // The service starts later on this same thread, see onCreate() and onStartCommand().
+            pendingPromotions.add(callback)
+        }
+
+        private fun completePromotions(result: Result<Unit>) {
+            val callbacks = pendingPromotions.toList()
+            pendingPromotions.clear()
+            callbacks.forEach { it(result) }
+        }
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
@@ -46,11 +72,12 @@ class NativeGeofenceForegroundService : Service() {
             // (Android 14+), or ForegroundServiceStartNotAllowedException when
             // the app is not allowed to start one from the background (Android
             // 12+). Uncaught, this crashes the whole process, including the
-            // geofence callback that asked to be promoted. Stop instead: the
-            // callback keeps running as a background service.
+            // geofence callback that asked to be promoted. Stop instead, and
+            // report the error to that callback.
             Log.e(TAG, "Could not start foreground service: $e")
             releaseWakeLock()
             stopSelf()
+            completePromotions(Result.failure(e))
             return
         }
 
@@ -63,6 +90,9 @@ class NativeGeofenceForegroundService : Service() {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             Log.d(TAG, "Foreground service stopped.")
+        } else {
+            // Does nothing if onCreate() already reported a failure.
+            completePromotions(Result.success(Unit))
         }
         // The geofence callback that promoted this service does not survive its process being
         // killed, so there is nothing for a restarted service to do.

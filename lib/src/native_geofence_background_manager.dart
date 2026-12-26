@@ -30,7 +30,9 @@ class NativeGeofenceBackgroundManager {
   ///
   /// Android only, has no effect on iOS (but is safe to call).
   ///
-  /// Throws [NativeGeofenceException].
+  /// Completes once the service has started. Throws [NativeGeofenceException]
+  /// if Android refuses to start it, e.g. when location access isn't
+  /// available. Catch it to keep running as a background service.
   Future<void> promoteToForeground() async => _api
       .promoteToForeground()
       .catchError(NativeGeofenceExceptionMapper.catchError<void>);
