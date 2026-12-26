@@ -1,5 +1,6 @@
 ## 1.6.1
 
+* Android: Fixes release builds crashing at startup with AGP 9 (`NoSuchMethodException: androidx.work.impl.WorkDatabase_Impl.<init>`)
 * Android: Please set `android:exported="false"` on both receivers in your `AndroidManifest.xml` (see the [setup instructions](https://github.com/ChunkyTofuStudios/native_geofence#android)). While exported, other apps can send your app fake geofence events [#69](https://github.com/ChunkyTofuStudios/native_geofence/issues/69)
 * Android: Fixes geofences still being lost after an app update, because Google Play services could remove them again right after `NativeGeofenceRebootBroadcastReceiver` re-created them [#65](https://github.com/ChunkyTofuStudios/native_geofence/issues/65)
 * Android: `initialize()` now re-creates geofences that Google Play services has removed, e.g. after restoring the app from a backup, or after an app update if your manifest doesn't have the `MY_PACKAGE_REPLACED` action [#65](https://github.com/ChunkyTofuStudios/native_geofence/issues/65)
