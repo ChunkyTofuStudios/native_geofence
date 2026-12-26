@@ -26,11 +26,16 @@ class NativeGeofenceManager {
 
   final NativeGeofenceApi _api;
 
+  bool _isInitialized = false;
+
   NativeGeofenceManager._() : _api = NativeGeofenceApi();
 
   /// Initialize the plugin.
   ///
-  /// Must be called before any other method.
+  /// Must be called before any other method, every time the app starts.
+  ///
+  /// On Android this also re-creates the geofences a few seconds later if Google
+  /// Play services removed them, which it does e.g. when the app is updated.
   ///
   /// Throws [NativeGeofenceException].
   Future<void> initialize() async {
@@ -45,9 +50,10 @@ class NativeGeofenceManager {
         message: 'Callback dispatcher is invalid.',
       );
     }
-    return _api
+    await _api
         .initialize(callbackDispatcherHandle: callback.toRawHandle())
         .catchError(NativeGeofenceExceptionMapper.catchError<void>);
+    _isInitialized = true;
   }
 
   /// Register for geofence events for a [Geofence].
@@ -101,6 +107,8 @@ class NativeGeofenceManager {
         message: 'Callback is invalid.',
       );
     }
+    // Without the callback dispatcher, the geofence's events would be dropped.
+    if (!_isInitialized) await initialize();
     return _api
         .createGeofence(geofence: geofence.toWire(callbackHandle.toRawHandle()))
         .catchError(NativeGeofenceExceptionMapper.catchError<void>);
@@ -112,12 +120,12 @@ class NativeGeofenceManager {
   /// working as it should (e.g. for some Android OEMs). This way you can ensure
   /// all Geofences are re-created at app launch.
   ///
-  /// On Android, re-created geofences apply their
-  /// [AndroidGeofenceSettings.initialTriggers] again, so their initial events
-  /// fire again for geofences the user is already inside.
+  /// Re-created geofences only apply their
+  /// [AndroidGeofenceSettings.initialTriggers] for an event that differs from
+  /// their last one.
   /// On iOS this does nothing, since iOS keeps geofences across reboots.
   ///
-  /// Throws [NativeGeofenceException].
+  /// Throws [NativeGeofenceException] if the geofences can't be re-created.
   Future<void> reCreateAfterReboot() async => _api
       .reCreateAfterReboot()
       .catchError(NativeGeofenceExceptionMapper.catchError<void>);
@@ -125,6 +133,8 @@ class NativeGeofenceManager {
   /// Get all registered [Geofence] IDs.
   ///
   /// If there are no geofences registered it returns an empty list.
+  /// On Android this is the plugin's own record of the geofences it created,
+  /// since Google Play services can't be asked for them.
   ///
   /// Throws [NativeGeofenceException].
   Future<List<String>> getRegisteredGeofenceIds() async => _api
@@ -134,6 +144,8 @@ class NativeGeofenceManager {
   /// Get all [Geofence] regions and their properties.
   ///
   /// If there are no geofences registered it returns an empty list.
+  /// On Android this is the plugin's own record of the geofences it created,
+  /// since Google Play services can't be asked for them.
   ///
   /// Throws [NativeGeofenceException].
   Future<List<ActiveGeofence>> getRegisteredGeofences() async => _api

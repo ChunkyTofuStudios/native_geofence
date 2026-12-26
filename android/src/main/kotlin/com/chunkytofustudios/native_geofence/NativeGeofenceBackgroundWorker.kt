@@ -56,8 +56,6 @@ class NativeGeofenceBackgroundWorker(
             null
         }
 
-    private var backgroundApiImpl: NativeGeofenceBackgroundApiImpl? = null
-
     override fun getForegroundInfoAsync(): ListenableFuture<ForegroundInfo> {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             // This method does not need to be implemented for Android 31 (S) and above.
@@ -101,7 +99,6 @@ class NativeGeofenceBackgroundWorker(
                     return@ensureInitializationCompleteAsync
                 }
 
-                backgroundApiImpl = NativeGeofenceBackgroundApiImpl(context, this)
                 NativeGeofenceBackgroundApi.setUp(
                     engine.dartExecutor.binaryMessenger,
                     NativeGeofenceBackgroundApiImpl(context, this)
@@ -142,10 +139,8 @@ class NativeGeofenceBackgroundWorker(
             return
         }
 
-        // Don't let a callback that never completes block the callbacks queued behind it. E.g. if its
-        // Dart function no longer exists after an app update, looking it up fails with an error that
-        // skips the Dart error handling, so it never replies. The callback keeps running, and its
-        // engine is destroyed once it completes.
+        // Don't let a callback that never completes block the callbacks queued behind it. The callback
+        // keeps running, and its engine is destroyed once it completes.
         val timeout = Runnable {
             Log.e(
                 TAG,
@@ -158,7 +153,8 @@ class NativeGeofenceBackgroundWorker(
         callbackTimeout = timeout
         mainHandler.postDelayed(timeout, CALLBACK_TIMEOUT.inWholeMilliseconds)
 
-        nativeGeofenceTriggerApi.geofenceTriggered(params) {
+        nativeGeofenceTriggerApi.geofenceTriggered(params) { result ->
+            result.onFailure { Log.e(TAG, "Geofence callback for IDs=${params.geofences.map { it.id }} failed: $it") }
             stopEngine(Result.success())
         }
     }
@@ -174,7 +170,9 @@ class NativeGeofenceBackgroundWorker(
         }
 
         // If stopEngine is called from `onStopped`, it may not be from the main thread.
-        Handler(Looper.getMainLooper()).post {
+        mainHandler.post {
+            // The callback might not have demoted itself, e.g. because it failed.
+            NativeGeofenceForegroundService.demote(this)
             flutterEngine?.destroy()
             flutterEngine = null
         }

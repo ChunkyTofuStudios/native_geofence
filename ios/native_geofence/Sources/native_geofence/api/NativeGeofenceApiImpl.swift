@@ -8,6 +8,8 @@ public class NativeGeofenceApiImpl: NSObject, NativeGeofenceApi {
     
     private let locationManagerDelegate = LocationManagerDelegate.shared
     
+    private static let regionQueue = DispatchQueue(label: "\(Constants.PACKAGE_NAME).regions", qos: .userInitiated)
+    
     func initialize(callbackDispatcherHandle: Int64) throws {
         NativeGeofencePersistence.setCallbackDispatcherHandle(callbackDispatcherHandle)
     }
@@ -22,17 +24,12 @@ public class NativeGeofenceApiImpl: NSObject, NativeGeofenceApi {
         region.notifyOnExit = geofence.triggers.contains(.exit)
         
         NativeGeofencePersistence.setRegionCallbackHandle(id: geofence.id, handle: geofence.callbackHandle)
-        if geofence.iosSettings.initialTrigger {
-            NativeGeofencePersistence.removeRegionAwaitingInitialState(id: geofence.id)
-        } else {
-            // iOS reports the state of a region as soon as monitoring starts, even if it was not
-            // requested. Mark the geofence so that LocationManagerDelegate ignores this initial state.
-            NativeGeofencePersistence.setRegionAwaitingInitialState(id: geofence.id)
-        }
         
         // Completes once iOS reports whether monitoring started, so that failures (e.g. too many
         // regions) are returned to Dart.
-        locationManagerDelegate.awaitMonitoringStart(regionId: geofence.id, completion: completion)
+        locationManagerDelegate.awaitMonitoringStart(
+            regionId: geofence.id, initialTrigger: geofence.iosSettings.initialTrigger, completion: completion
+        )
         locationManagerDelegate.locationManager.startMonitoring(for: region)
         if geofence.iosSettings.initialTrigger {
             locationManagerDelegate.locationManager.requestState(for: region)
@@ -41,56 +38,69 @@ public class NativeGeofenceApiImpl: NSObject, NativeGeofenceApi {
         log.debug("Requested monitoring of geofence ID=\(geofence.id).")
     }
     
-    func reCreateAfterReboot() throws {
+    func reCreateAfterReboot(completion: @escaping (Result<Void, any Error>) -> Void) {
         log.info("Re-create after reboot called. iOS handles this automatically, nothing for us to do here.")
+        completion(.success(()))
     }
     
-    func getGeofenceIds() throws -> [String] {
-        var geofenceIds: [String] = []
-        for region in locationManagerDelegate.locationManager.monitoredRegions {
-            geofenceIds.append(region.identifier)
+    func getGeofenceIds(completion: @escaping (Result<[String], any Error>) -> Void) {
+        readMonitoredRegions { regions in
+            self.log.debug("getGeofenceIds() found \(regions.count) geofence(s).")
+            completion(.success(regions.map(\.identifier)))
         }
-        log.debug("getGeofenceIds() found \(geofenceIds.count) geofence(s).")
-        return geofenceIds
     }
     
-    func getGeofences() throws -> [ActiveGeofenceWire] {
-        var geofences: [ActiveGeofenceWire] = []
-        for region in locationManagerDelegate.locationManager.monitoredRegions {
-            if let activeGeofence = ActiveGeofenceWires.fromRegion(region) {
-                geofences.append(activeGeofence)
-            } else {
-                log.error("Unknown region type: \(region)")
+    func getGeofences(completion: @escaping (Result<[ActiveGeofenceWire], any Error>) -> Void) {
+        readMonitoredRegions { regions in
+            var geofences: [ActiveGeofenceWire] = []
+            for region in regions {
+                if let activeGeofence = ActiveGeofenceWires.fromRegion(region) {
+                    geofences.append(activeGeofence)
+                } else {
+                    self.log.error("Unknown region type: \(region)")
+                }
             }
+            self.log.debug("getGeofences() found \(geofences.count) geofence(s).")
+            completion(.success(geofences))
         }
-        log.debug("getGeofences() found \(geofences.count) geofence(s).")
-        return geofences
     }
     
     func removeGeofenceById(id: String, completion: @escaping (Result<Void, any Error>) -> Void) {
-        var removedCount = 0
-        for region in locationManagerDelegate.locationManager.monitoredRegions {
-            if region.identifier == id {
-                locationManagerDelegate.locationManager.stopMonitoring(for: region)
-                NativeGeofencePersistence.removeRegionCallbackHandle(id: region.identifier)
-                NativeGeofencePersistence.removeRegionAwaitingInitialState(id: region.identifier)
-                removedCount += 1
-            }
-        }
-        log.debug("Removed \(removedCount) geofence(s) with ID=\(id).")
+        stopMonitoring(id: id)
+        log.debug("Removed geofence with ID=\(id).")
         completion(.success(()))
     }
     
     func removeAllGeofences(completion: @escaping (Result<Void, any Error>) -> Void) {
-        var removedCount = 0
-        for region in locationManagerDelegate.locationManager.monitoredRegions {
-            locationManagerDelegate.locationManager.stopMonitoring(for: region)
-            NativeGeofencePersistence.removeRegionCallbackHandle(id: region.identifier)
-            NativeGeofencePersistence.removeRegionAwaitingInitialState(id: region.identifier)
-            removedCount += 1
+        // Doesn't wait for the monitored regions, which could then include geofences created in the meantime.
+        let ids = NativeGeofencePersistence.getRegionIds()
+        ids.forEach(stopMonitoring)
+        readMonitoredRegions { regions in
+            // Regions without a callback, e.g. of other plugins.
+            for region in regions where NativeGeofencePersistence.getRegionCallbackHandle(id: region.identifier) == nil {
+                self.stopMonitoring(id: region.identifier)
+            }
+            self.log.debug("Removed all geofences.")
+            completion(.success(()))
         }
-        log.debug("Removed \(removedCount) geofence(s).")
-        completion(.success(()))
+    }
+    
+    private func stopMonitoring(id: String) {
+        // iOS identifies the region to stop monitoring by its type and identifier, so there is no need to look it up.
+        locationManagerDelegate.locationManager.stopMonitoring(
+            for: CLCircularRegion(center: CLLocationCoordinate2D(), radius: 1, identifier: id)
+        )
+        NativeGeofencePersistence.removeRegionCallbackHandle(id: id)
+    }
+    
+    /// Reads the monitored regions off the main thread, and calls the completion on it. The read waits for a synchronous
+    /// reply from `locationd`, which can take seconds, e.g. at launch.
+    private func readMonitoredRegions(completion: @escaping (Set<CLRegion>) -> Void) {
+        let locationManager = locationManagerDelegate.locationManager
+        NativeGeofenceApiImpl.regionQueue.async {
+            let regions = locationManager.monitoredRegions
+            DispatchQueue.main.async { completion(regions) }
+        }
     }
 
     func setAndroidNotificationSettings(settings: AndroidNotificationSettingsWire) throws {

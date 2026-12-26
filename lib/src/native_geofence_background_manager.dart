@@ -33,6 +33,14 @@ class NativeGeofenceBackgroundManager {
   /// Completes once the service has started. Throws [NativeGeofenceException]
   /// if Android refuses to start it, e.g. when location access isn't
   /// available. Catch it to keep running as a background service.
+  ///
+  /// Call this at the start of the callback. Android 12+ only lets an app start
+  /// a foreground service from the background shortly after a geofence event,
+  /// unless the user disabled battery optimization for the app. So it can also
+  /// be refused if the callback has been running for a while, or had to wait for
+  /// another callback to complete.
+  ///
+  /// The callback is demoted automatically when it completes or fails.
   Future<void> promoteToForeground() async => _api
       .promoteToForeground()
       .catchError(NativeGeofenceExceptionMapper.catchError<void>);
@@ -40,7 +48,8 @@ class NativeGeofenceBackgroundManager {
   /// Demote the geofence service from an Android foreground service to a
   /// background service.
   ///
-  /// Android only, has no effect on iOS (but is safe to call).
+  /// Android only, has no effect on iOS (but is safe to call). Does nothing if
+  /// the callback is not promoted.
   ///
   /// Throws [NativeGeofenceException].
   Future<void> demoteToBackground() async => _api

@@ -1,6 +1,7 @@
 import CoreLocation
 import Flutter
 import OSLog
+import UIKit
 
 // Singleton class
 class LocationManagerDelegate: NSObject, CLLocationManagerDelegate {
@@ -9,8 +10,11 @@ class LocationManagerDelegate: NSObject, CLLocationManagerDelegate {
     // the app in the background are delivered even if no Flutter engine is created (e.g. no UI scene is connected).
     static let shared = LocationManagerDelegate()
     
-    // Only a geofence's first state reported within this time after its creation is treated as its
-    // initial state. A later first state is a boundary crossing (e.g. the initial state never came).
+    // iOS can report a boundary crossing twice, seconds apart, when it launched the app for it (e.g. after a reboot).
+    private static let duplicateEventInterval: TimeInterval = 30
+    
+    // iOS reports a geofence's first state right after its creation if it knows the location. A first state that comes
+    // later than this is a boundary crossing, which iOS doesn't report as one because the state before was unknown.
     private static let initialStateTimeout: TimeInterval = 30
     
     // iOS reports whether monitoring a region started, so this is only a fallback in case it doesn't.
@@ -36,6 +40,14 @@ class LocationManagerDelegate: NSObject, CLLocationManagerDelegate {
     // Only accessed on the main thread, which the delegate methods are called on.
     private var pendingMonitoringStarts: [String: [PendingMonitoringStart]] = [:]
     
+    // When each geofence was created and whether with `initialTrigger`, until iOS reports its first state.
+    private var awaitingInitialState: [String: (initialTrigger: Bool, since: Date)] = [:]
+    
+    private var lastEvents: [String: (event: GeofenceEvent, date: Date)] = [:]
+    
+    // Keeps the app running in the background from when a geofence event arrives until all callbacks have completed.
+    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+    
     private override init() {
         locationManager = CLLocationManager()
         
@@ -45,38 +57,51 @@ class LocationManagerDelegate: NSObject, CLLocationManagerDelegate {
         log.debug("LocationManagerDelegate created.")
     }
     
+    func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) {
+        handleEvent(.enter, region: region)
+    }
+    
+    func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
+        handleEvent(.exit, region: region)
+    }
+    
+    // Only used for a geofence's first state: iOS also reports the state after boundary crossings.
     func locationManager(_ manager: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion) {
-        log.debug("didDetermineState: \(String(describing: state)) for geofence ID: \(region.identifier)")
+        log.debug("didDetermineState: \(state.rawValue) for geofence ID: \(region.identifier)")
         
-        guard let event: GeofenceEvent = switch state {
-        case .unknown: nil
-        case .inside: .enter
-        case .outside: .exit
-        } else {
-            log.error("Unknown CLRegionState: \(String(describing: state))")
+        // The state is unknown until iOS has determined the location, it is reported again afterwards.
+        guard state != .unknown, let awaiting = awaitingInitialState.removeValue(forKey: region.identifier) else {
             return
         }
+        let isInitialState = LocationManagerDelegate.isWithin(LocationManagerDelegate.initialStateTimeout, since: awaiting.since)
+        if state == .inside, awaiting.initialTrigger || !isInitialState {
+            handleEvent(.enter, region: region)
+        }
+    }
+    
+    // False if the clock was set back since the date.
+    private static func isWithin(_ interval: TimeInterval, since date: Date) -> Bool {
+        return (0..<interval).contains(Date().timeIntervalSince(date))
+    }
+    
+    private func handleEvent(_ event: GeofenceEvent, region: CLRegion) {
+        log.debug("Geofence event: \(String(describing: event)) for geofence ID: \(region.identifier)")
         
         guard let activeGeofence = ActiveGeofenceWires.fromRegion(region) else {
             log.error("Unknown CLRegion type: \(String(describing: type(of: region)))")
             return
         }
-
-        // Ignore the initial state iOS reports when monitoring starts. This must happen before the
-        // triggers check, otherwise an initial state that isn't a trigger wouldn't clear the flag.
-        if let awaitingSince = NativeGeofencePersistence.getRegionAwaitingInitialStateSince(id: activeGeofence.id) {
-            NativeGeofencePersistence.removeRegionAwaitingInitialState(id: activeGeofence.id)
-            let elapsed = Date().timeIntervalSince(awaitingSince)
-            if (0..<LocationManagerDelegate.initialStateTimeout).contains(elapsed) {
-                log.debug("Ignoring initial state for geofence ID=\(activeGeofence.id) since initialTrigger is disabled.")
-                return
-            }
-            log.debug("First state for geofence ID=\(activeGeofence.id) came after \(Int(elapsed))s, handling it as a boundary crossing.")
-        }
-
+        
         if !activeGeofence.triggers.contains(event) {
             return
         }
+        
+        if let last = lastEvents[activeGeofence.id], last.event == event,
+           LocationManagerDelegate.isWithin(LocationManagerDelegate.duplicateEventInterval, since: last.date) {
+            log.debug("Ignoring duplicate event for geofence ID=\(activeGeofence.id).")
+            return
+        }
+        lastEvents[activeGeofence.id] = (event, Date())
         
         guard let callbackHandle = NativeGeofencePersistence.getRegionCallbackHandle(id: activeGeofence.id) else {
             log.error("Callback handle for region \(activeGeofence.id) not found.")
@@ -90,16 +115,35 @@ class LocationManagerDelegate: NSObject, CLLocationManagerDelegate {
             return
         }
         
+        beginBackgroundTask()
+        
         // Shutdown the engine once the Geofence event is handled
         func cleanup() {
             nativeGeofenceBackgroundApi = nil
             headlessFlutterEngine?.destroyContext()
             headlessFlutterEngine = nil
             log.debug("Flutter engine cleanup complete.")
+            endBackgroundTask()
         }
         
         backgroundApi.geofenceTriggered(params: params, cleanup: cleanup)
         log.debug("Geofence trigger event sent.")
+    }
+    
+    private func beginBackgroundTask() {
+        guard backgroundTask == .invalid else { return }
+        // Without it, iOS can suspend the app before the callback completes. iOS terminates the app if the task is not
+        // ended when its time runs out.
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: Constants.HEADLESS_FLUTTER_ENGINE_NAME) {
+            self.log.error("Out of background time, iOS will suspend the app before its geofence callbacks complete.")
+            self.endBackgroundTask()
+        }
+    }
+    
+    private func endBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
     }
     
     func locationManager(_ manager: CLLocationManager, didStartMonitoringFor region: CLRegion) {
@@ -120,13 +164,17 @@ class LocationManagerDelegate: NSObject, CLLocationManagerDelegate {
         }
         if !manager.monitoredRegions.contains(where: { $0.identifier == region.identifier }) {
             NativeGeofencePersistence.removeRegionCallbackHandle(id: region.identifier)
-            NativeGeofencePersistence.removeRegionAwaitingInitialState(id: region.identifier)
         }
         completeMonitoringStart(regionId: region.identifier, result: .failure(monitoringError))
     }
     
-    // Calls the completion once iOS reports whether monitoring the region started.
-    func awaitMonitoringStart(regionId: String, completion: @escaping (Result<Void, any Error>) -> Void) {
+    // Calls the completion once iOS reports whether monitoring the region started. Must be called before starting it.
+    func awaitMonitoringStart(
+        regionId: String, initialTrigger: Bool, completion: @escaping (Result<Void, any Error>) -> Void
+    ) {
+        lastEvents[regionId] = nil
+        awaitingInitialState[regionId] = (initialTrigger, Date())
+        
         let pending = PendingMonitoringStart(completion: completion)
         pendingMonitoringStarts[regionId, default: []].append(pending)
         
@@ -184,11 +232,6 @@ class LocationManagerDelegate: NSObject, CLLocationManagerDelegate {
     }
     
     private func createFlutterEngine() -> NativeGeofenceBackgroundApiImpl? {
-        // Create a Flutter engine
-        let engine = FlutterEngine(name: Constants.HEADLESS_FLUTTER_ENGINE_NAME, project: nil, allowHeadlessExecution: true)
-        headlessFlutterEngine = engine
-        log.debug("A new headless Flutter engine has been created.")
-        
         guard let callbackDispatcherHandle = NativeGeofencePersistence.getCallbackDispatcherHandle() else {
             log.error("Callback dispatcher not found in UserDefaults.")
             return nil
@@ -199,8 +242,13 @@ class LocationManagerDelegate: NSObject, CLLocationManagerDelegate {
             return nil
         }
         
+        let engine = FlutterEngine(name: Constants.HEADLESS_FLUTTER_ENGINE_NAME, project: nil, allowHeadlessExecution: true)
         // Start the engine at the specified callback method.
-        engine.run(withEntrypoint: callbackDispatcherInfo.callbackName, libraryURI: callbackDispatcherInfo.callbackLibraryPath)
+        guard engine.run(withEntrypoint: callbackDispatcherInfo.callbackName, libraryURI: callbackDispatcherInfo.callbackLibraryPath) else {
+            log.error("Failed to start the headless Flutter engine.")
+            return nil
+        }
+        headlessFlutterEngine = engine
         // Once our headless runner has been started, we need to register the application's plugins
         // with the runner in order for them to work on the background isolate.
         // `flutterPluginRegistrantCallback` is a callback set from AppDelegate in the main application.
