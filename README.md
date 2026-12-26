@@ -45,9 +45,9 @@ Step through the [lifecycle walkthrough](https://chunkytofustudios.github.io/nat
 This plugin requires Flutter 3.44+. Follow the setup that matches your app's Android Gradle Plugin (AGP) version:
 
 - **AGP 9:** there is nothing to add, and do **not** apply the `kotlin-android` Gradle plugin in your app module. Flutter applies Kotlin itself while `android.builtInKotlin=false` (Flutter's default), and AGP provides it once built-in Kotlin is enabled, which requires Flutter 3.47+. See Flutter's [built-in Kotlin migration guide](https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin).
-- **AGP 8:** use the Kotlin Gradle plugin as usual, declared in your `settings.gradle` with Kotlin `2.2.0` or later (see this [guide](https://docs.flutter.dev/release/breaking-changes/kotlin-version)). Add-to-app host apps must declare it too. The latest Kotlin version can be found [here](https://mvnrepository.com/artifact/org.jetbrains.kotlin.android/org.jetbrains.kotlin.android.gradle.plugin).
+- **AGP 8** (Flutter 3.47 and older; Flutter 3.50 requires AGP 9.1.1+): use the Kotlin Gradle plugin as usual, declared in your `settings.gradle` with Kotlin `2.2.0` or later (see this [guide](https://docs.flutter.dev/release/breaking-changes/kotlin-version)). Add-to-app host apps must declare it too. The latest Kotlin version can be found [here](https://mvnrepository.com/artifact/org.jetbrains.kotlin.android/org.jetbrains.kotlin.android.gradle.plugin).
 
-The [example app](https://github.com/ChunkyTofuStudios/native_geofence/tree/main/example/android) demonstrates the AGP 8 setup, with comments in its Gradle files noting the AGP 9 difference.
+The [example app](https://github.com/ChunkyTofuStudios/native_geofence/tree/main/example/android) demonstrates the AGP 9 setup, with comments in its Gradle files noting the AGP 8 difference.
 
 NOTE: You may also need Gradle 8+ to use this plugin. See this [issue](https://github.com/ChunkyTofuStudios/native_geofence/issues/4).
 
