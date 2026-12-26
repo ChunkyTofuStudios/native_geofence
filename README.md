@@ -255,9 +255,14 @@ await NativeGeofenceManager.instance.createGeofence(zone1, geofenceTriggered);
 If you need to access certain APIs or run a long job in your geofence callback you can promote the runner to a foreground service. You have access to the following functions when running within a geofence callback:
 
 ```dart
-NativeGeofenceBackgroundManager.instance.promoteToForeground();
+try {
+  await NativeGeofenceBackgroundManager.instance.promoteToForeground();
+} on NativeGeofenceException catch (e) {
+  // Android refused to start the foreground service, e.g. because location is off.
+  // The callback keeps running as a background service.
+}
 // Do a lot of work or access live location?
-NativeGeofenceBackgroundManager.instance.demoteToBackground();
+await NativeGeofenceBackgroundManager.instance.demoteToBackground();
 ```
 
 *Note: Most tasks that complete in a few seconds, such as sending a notification, don't require your callback to run in a foreground service.*
@@ -279,7 +284,7 @@ The settings are saved, so they also apply to callbacks that run while your app 
 
 *Warning: This functionality is not well tested. Please report any bugs you find.*
 
-On Android 14+ the foreground service needs a [foreground service type](https://developer.android.com/develop/background-work/services/fgs/service-types) and that type's permission, or your app crashes when you call `promoteToForeground()`. The [Android setup](#android) steps use `location`, which fits geofencing apps because they already hold the location permissions it requires. To use a different type, change `android:foregroundServiceType` and replace `FOREGROUND_SERVICE_LOCATION` with that type's permission. Google Play also requires you to [declare your foreground service types](https://support.google.com/googleplay/android-developer/answer/13392821) in the Play Console.
+On Android 14+ the foreground service needs a [foreground service type](https://developer.android.com/develop/background-work/services/fgs/service-types) and that type's permission, or `promoteToForeground()` throws a `NativeGeofenceException`. The [Android setup](#android) steps use `location`, which fits geofencing apps because they already hold the location permissions it requires. To use a different type, change `android:foregroundServiceType` and replace `FOREGROUND_SERVICE_LOCATION` with that type's permission. Google Play also requires you to [declare your foreground service types](https://support.google.com/googleplay/android-developer/answer/13392821) in the Play Console.
 
 ### Get registered geofences
 

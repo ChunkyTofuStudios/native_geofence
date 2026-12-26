@@ -209,6 +209,7 @@ abstract class NativeGeofenceApi {
 abstract class NativeGeofenceBackgroundApi {
   void triggerApiInitialized();
 
+  @async
   void promoteToForeground();
 
   void demoteToBackground();
