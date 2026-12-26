@@ -100,6 +100,7 @@ class NativeGeofenceBroadcastReceiver : BroadcastReceiver() {
         val callbackHandles = NativeGeofencePersistence.getAllGeofences(context)
             .associate { it.id to it.callbackHandle }
         val intentCallbackHandle = intent.getLongExtra(Constants.CALLBACK_HANDLE_KEY, 0)
+        NativeGeofencePersistence.saveLastEvent(context, triggeringGeofences.map { it.requestId }, geofenceEvent)
 
         return triggeringGeofences
             .groupBy { callbackHandles[it.requestId] ?: intentCallbackHandle }

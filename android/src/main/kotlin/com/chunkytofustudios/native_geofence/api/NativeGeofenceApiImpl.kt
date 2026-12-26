@@ -15,7 +15,6 @@ import com.chunkytofustudios.native_geofence.Constants
 import com.chunkytofustudios.native_geofence.generated.ActiveGeofenceWire
 import com.chunkytofustudios.native_geofence.generated.AndroidNotificationSettingsWire
 import com.chunkytofustudios.native_geofence.generated.FlutterError
-import com.chunkytofustudios.native_geofence.generated.GeofenceEvent
 import com.chunkytofustudios.native_geofence.generated.GeofenceWire
 import com.chunkytofustudios.native_geofence.generated.NativeGeofenceApi
 import com.chunkytofustudios.native_geofence.generated.NativeGeofenceErrorCode
@@ -29,6 +28,8 @@ import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.location.GeofenceStatusCodes
 import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
 import kotlin.time.Duration.Companion.seconds
 
 class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
@@ -40,9 +41,16 @@ class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
         private const val MAX_GEOFENCES = 100
 
         // How long to wait before re-creating geofences after an app update. Play services can still
-        // remove geofences for about a second after the update, and triggers a false exit event for a
+        // remove geofences for about a second after the update, and can trigger a false event for a
         // geofence that is added twice at once, e.g. because the app also creates it when it starts.
-        val RE_CREATE_DELAY = 10.seconds
+        private val RE_CREATE_DELAY = 10.seconds
+
+        // Callbacks of the scheduled re-creation, empty if none is scheduled. Main thread only.
+        private val scheduledReCreations = mutableListOf<(Result<Unit>) -> Unit>()
+
+        // IDs of the geofences that are being created or removed, once per request. These must not be
+        // re-created from their saved version at the same time. Main thread only.
+        private val changingIds = mutableListOf<String>()
     }
 
     private val geofencingClient = LocationServices.getGeofencingClient(context)
@@ -54,29 +62,27 @@ class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
             .apply()
         Log.d(TAG, "Initialized NativeGeofenceApi.")
 
-        if (NativeGeofencePersistence.areGeofencesRegistered(context)) {
-            return
-        }
         if (NativeGeofencePersistence.getAllGeofenceIds(context).isEmpty()) {
             NativeGeofencePersistence.setGeofencesRegistered(context, true)
-            return
+        } else if (!NativeGeofencePersistence.areGeofencesRegistered(context)) {
+            scheduleReCreation {}
         }
-        Handler(Looper.getMainLooper()).postDelayed({
-            if (!NativeGeofencePersistence.areGeofencesRegistered(context)) {
-                reCreateAfterReboot {}
-            }
-        }, RE_CREATE_DELAY.inWholeMilliseconds)
     }
 
     override fun createGeofence(
         geofence: GeofenceWire,
         callback: (Result<Unit>) -> Unit
     ) {
-        addGeofences(listOf(geofence), geofence.androidSettings.initialTriggers, geofence.callbackHandle) {
-            if (it.isSuccess) {
+        changingIds.add(geofence.id)
+        addGeofence(geofence).run {
+            addOnSuccessListener {
                 NativeGeofencePersistence.saveGeofence(context, geofence)
+                callback(Result.success(Unit))
             }
-            callback(it)
+            addOnFailureListener {
+                callback(Result.failure(getAddGeofenceError(it, geofence.id)))
+            }
+            addOnCompleteListener { changingIds.remove(geofence.id) }
         }
     }
 
@@ -85,22 +91,36 @@ class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
         Log.d(TAG, "Saved notification settings.")
     }
 
-    override fun reCreateAfterReboot(callback: (Result<Unit>) -> Unit) {
-        // Set right away, so that initialize() doesn't re-create the geofences at the same time.
-        NativeGeofencePersistence.setGeofencesRegistered(context, true)
-        // Re-create geofences with the time they have left, so that they still expire when they were
-        // meant to.
-        val geofences = NativeGeofencePersistence.getAllGeofences(context, remainingExpiration = true)
-        if (geofences.isEmpty()) {
-            callback(Result.success(Unit))
+    // Re-creates the geofences once Play services is done removing them after an app update.
+    fun scheduleReCreation(callback: (Result<Unit>) -> Unit) {
+        scheduledReCreations.add(callback)
+        if (scheduledReCreations.size > 1) {
             return
         }
-        // Initial triggers are only for newly created geofences.
-        addGeofences(geofences, initialTriggers = emptyList(), callbackHandle = null) {
-            if (it.isFailure) {
-                NativeGeofencePersistence.setGeofencesRegistered(context, false)
+        Handler(Looper.getMainLooper()).postDelayed({
+            reCreateAfterReboot { result ->
+                val callbacks = scheduledReCreations.toList()
+                scheduledReCreations.clear()
+                callbacks.forEach { it(result) }
             }
-            callback(it)
+        }, RE_CREATE_DELAY.inWholeMilliseconds)
+    }
+
+    override fun reCreateAfterReboot(callback: (Result<Unit>) -> Unit) {
+        // Until this succeeds, initialize() tries again the next time the app starts.
+        NativeGeofencePersistence.setGeofencesRegistered(context, false)
+        val geofences = NativeGeofencePersistence.getAllGeofences(context, forReCreation = true)
+            .filter { it.id !in changingIds }
+        // Added one by one, because a request has the same initial triggers for all of its geofences.
+        Tasks.whenAll(geofences.map { addGeofence(it) }).run {
+            addOnSuccessListener {
+                NativeGeofencePersistence.setGeofencesRegistered(context, true)
+                callback(Result.success(Unit))
+            }
+            addOnFailureListener {
+                // The cause is the error of one of the geofences.
+                callback(Result.failure(getAddGeofenceError(it.cause as? Exception ?: it, null)))
+            }
         }
     }
 
@@ -114,6 +134,7 @@ class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
     }
 
     override fun removeGeofenceById(id: String, callback: (Result<Unit>) -> Unit) {
+        changingIds.add(id)
         geofencingClient.removeGeofences(listOf(id)).run {
             addOnSuccessListener {
                 NativeGeofencePersistence.removeGeofence(context, id)
@@ -134,10 +155,13 @@ class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
                     )
                 )
             }
+            addOnCompleteListener { changingIds.remove(id) }
         }
     }
 
     override fun removeAllGeofences(callback: (Result<Unit>) -> Unit) {
+        val ids = NativeGeofencePersistence.getAllGeofenceIds(context)
+        changingIds.addAll(ids)
         geofencingClient.removeGeofences(getGeofencePendingIndent(context, null)).run {
             addOnSuccessListener {
                 NativeGeofencePersistence.removeAllGeofences(context)
@@ -155,6 +179,7 @@ class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
                     )
                 )
             }
+            addOnCompleteListener { ids.forEach { changingIds.remove(it) } }
         }
     }
 
@@ -184,34 +209,23 @@ class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
     }
 
     @SuppressLint("MissingPermission")
-    private fun addGeofences(
-        geofences: List<GeofenceWire>,
-        initialTriggers: List<GeofenceEvent>,
-        callbackHandle: Long?,
-        callback: (Result<Unit>) -> Unit
-    ) {
-        val ids = geofences.map { it.id }
-        // We try to create the Geofences without checking for permissions.
+    private fun addGeofence(geofence: GeofenceWire): Task<Void> {
+        // We try to create the Geofence without checking for permissions.
         // Only if creation fails we will alert the Flutter plugin of the permission issue.
-        geofencingClient.addGeofences(
+        return geofencingClient.addGeofences(
             GeofencingRequest.Builder().apply {
-                setInitialTrigger(GeofenceEvents.createMask(initialTriggers))
-                addGeofences(geofences.map { GeofenceWires.toGeofence(it) })
+                setInitialTrigger(GeofenceEvents.createMask(geofence.androidSettings.initialTriggers))
+                addGeofence(GeofenceWires.toGeofence(geofence))
             }.build(),
-            getGeofencePendingIndent(context, callbackHandle)
+            getGeofencePendingIndent(context, geofence.callbackHandle)
         ).run {
-            addOnSuccessListener {
-                Log.d(TAG, "Successfully added Geofence IDs=$ids.")
-                callback(Result.success(Unit))
-            }
-            addOnFailureListener {
-                Log.e(TAG, "Failed to add Geofence IDs=$ids: $it")
-                callback(Result.failure(getAddGeofencesError(it, ids)))
-            }
+            addOnSuccessListener { Log.d(TAG, "Successfully added Geofence ID=${geofence.id}.") }
+            addOnFailureListener { Log.e(TAG, "Failed to add Geofence ID=${geofence.id}: $it") }
         }
     }
 
-    private fun getAddGeofencesError(error: Exception, geofenceIds: List<String>): FlutterError {
+    // geofenceId is the geofence that was to be created, null when re-creating the saved ones.
+    private fun getAddGeofenceError(error: Exception, geofenceId: String?): FlutterError {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
             != PackageManager.PERMISSION_GRANTED
         ) {
@@ -234,7 +248,7 @@ class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
             )
         }
 
-        if (isGeofenceLimitExceeded(error, geofenceIds)) {
+        if (isGeofenceLimitExceeded(error, geofenceId)) {
             return FlutterError(
                 NativeGeofenceErrorCode.GEOFENCE_LIMIT_EXCEEDED.raw.toString(),
                 "Android allows an app to register up to $MAX_GEOFENCES geofences.",
@@ -245,7 +259,7 @@ class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
         return FlutterError(NativeGeofenceErrorCode.PLUGIN_INTERNAL.raw.toString(), error.toString())
     }
 
-    private fun isGeofenceLimitExceeded(error: Exception, geofenceIds: List<String>): Boolean {
+    private fun isGeofenceLimitExceeded(error: Exception, geofenceId: String?): Boolean {
         if ((error as? ApiException)?.statusCode == GeofenceStatusCodes.GEOFENCE_TOO_MANY_GEOFENCES) {
             return true
         }
@@ -255,6 +269,6 @@ class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
             return true
         }
         // In case that wording changes, also check how many geofences are registered.
-        return NativeGeofencePersistence.getAllGeofenceIds(context).union(geofenceIds).size > MAX_GEOFENCES
+        return NativeGeofencePersistence.getAllGeofenceIds(context).union(listOfNotNull(geofenceId)).size > MAX_GEOFENCES
     }
 }

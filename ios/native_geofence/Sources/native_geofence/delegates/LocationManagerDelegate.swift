@@ -13,6 +13,10 @@ class LocationManagerDelegate: NSObject, CLLocationManagerDelegate {
     // iOS can report a boundary crossing twice, seconds apart, when it launched the app for it (e.g. after a reboot).
     private static let duplicateEventInterval: TimeInterval = 30
     
+    // iOS reports a geofence's first state right after its creation if it knows the location. A first state that comes
+    // later than this is a boundary crossing, which iOS doesn't report as one because the state before was unknown.
+    private static let initialStateTimeout: TimeInterval = 30
+    
     // iOS reports whether monitoring a region started, so this is only a fallback in case it doesn't.
     private static let monitoringStartTimeout: TimeInterval = 10
     
@@ -36,8 +40,8 @@ class LocationManagerDelegate: NSObject, CLLocationManagerDelegate {
     // Only accessed on the main thread, which the delegate methods are called on.
     private var pendingMonitoringStarts: [String: [PendingMonitoringStart]] = [:]
     
-    // IDs of the geofences created with `initialTrigger`, until iOS reports their initial state.
-    private var awaitingInitialState: Set<String> = []
+    // When each geofence was created and whether with `initialTrigger`, until iOS reports its first state.
+    private var awaitingInitialState: [String: (initialTrigger: Bool, since: Date)] = [:]
     
     private var lastEvents: [String: (event: GeofenceEvent, date: Date)] = [:]
     
@@ -61,14 +65,23 @@ class LocationManagerDelegate: NSObject, CLLocationManagerDelegate {
         handleEvent(.exit, region: region)
     }
     
-    // Only used for the initial trigger: iOS also reports the state when monitoring starts and after boundary crossings.
+    // Only used for a geofence's first state: iOS also reports the state after boundary crossings.
     func locationManager(_ manager: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion) {
         log.debug("didDetermineState: \(state.rawValue) for geofence ID: \(region.identifier)")
         
         // The state is unknown until iOS has determined the location, it is reported again afterwards.
-        if state != .unknown, awaitingInitialState.remove(region.identifier) != nil, state == .inside {
+        guard state != .unknown, let awaiting = awaitingInitialState.removeValue(forKey: region.identifier) else {
+            return
+        }
+        let isInitialState = LocationManagerDelegate.isWithin(LocationManagerDelegate.initialStateTimeout, since: awaiting.since)
+        if state == .inside, awaiting.initialTrigger || !isInitialState {
             handleEvent(.enter, region: region)
         }
+    }
+    
+    // False if the clock was set back since the date.
+    private static func isWithin(_ interval: TimeInterval, since date: Date) -> Bool {
+        return (0..<interval).contains(Date().timeIntervalSince(date))
     }
     
     private func handleEvent(_ event: GeofenceEvent, region: CLRegion) {
@@ -84,7 +97,7 @@ class LocationManagerDelegate: NSObject, CLLocationManagerDelegate {
         }
         
         if let last = lastEvents[activeGeofence.id], last.event == event,
-           Date().timeIntervalSince(last.date) < LocationManagerDelegate.duplicateEventInterval {
+           LocationManagerDelegate.isWithin(LocationManagerDelegate.duplicateEventInterval, since: last.date) {
             log.debug("Ignoring duplicate event for geofence ID=\(activeGeofence.id).")
             return
         }
@@ -160,11 +173,7 @@ class LocationManagerDelegate: NSObject, CLLocationManagerDelegate {
         regionId: String, initialTrigger: Bool, completion: @escaping (Result<Void, any Error>) -> Void
     ) {
         lastEvents[regionId] = nil
-        if initialTrigger {
-            awaitingInitialState.insert(regionId)
-        } else {
-            awaitingInitialState.remove(regionId)
-        }
+        awaitingInitialState[regionId] = (initialTrigger, Date())
         
         let pending = PendingMonitoringStart(completion: completion)
         pendingMonitoringStarts[regionId, default: []].append(pending)

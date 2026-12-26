@@ -26,6 +26,10 @@ class NativeGeofencePersistence {
         return (handle as? NSNumber)?.int64Value
     }
     
+    static func getRegionIds() -> [String] {
+        return getRegionCallbackMapping().keys.compactMap { $0 as? String }
+    }
+    
     static func removeRegionCallbackHandle(id: String) {
         var mapping = getRegionCallbackMapping()
         mapping.removeValue(forKey: id)

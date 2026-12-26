@@ -120,8 +120,9 @@ class NativeGeofenceManager {
   /// working as it should (e.g. for some Android OEMs). This way you can ensure
   /// all Geofences are re-created at app launch.
   ///
-  /// Re-created geofences do not apply their
-  /// [AndroidGeofenceSettings.initialTriggers] again.
+  /// Re-created geofences only apply their
+  /// [AndroidGeofenceSettings.initialTriggers] for an event that differs from
+  /// their last one.
   /// On iOS this does nothing, since iOS keeps geofences across reboots.
   ///
   /// Throws [NativeGeofenceException] if the geofences can't be re-created.

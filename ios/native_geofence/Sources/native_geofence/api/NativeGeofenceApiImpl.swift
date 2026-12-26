@@ -66,23 +66,31 @@ public class NativeGeofenceApiImpl: NSObject, NativeGeofenceApi {
     }
     
     func removeGeofenceById(id: String, completion: @escaping (Result<Void, any Error>) -> Void) {
-        // iOS identifies the region to stop monitoring by its type and identifier, so there is no need to look it up.
-        stopMonitoring(CLCircularRegion(center: CLLocationCoordinate2D(), radius: 1, identifier: id))
+        stopMonitoring(id: id)
         log.debug("Removed geofence with ID=\(id).")
         completion(.success(()))
     }
     
     func removeAllGeofences(completion: @escaping (Result<Void, any Error>) -> Void) {
+        // Doesn't wait for the monitored regions, which could then include geofences created in the meantime.
+        let ids = NativeGeofencePersistence.getRegionIds()
+        ids.forEach(stopMonitoring)
         readMonitoredRegions { regions in
-            regions.forEach(self.stopMonitoring)
-            self.log.debug("Removed \(regions.count) geofence(s).")
+            // Regions without a callback, e.g. of other plugins.
+            for region in regions where NativeGeofencePersistence.getRegionCallbackHandle(id: region.identifier) == nil {
+                self.stopMonitoring(id: region.identifier)
+            }
+            self.log.debug("Removed all geofences.")
             completion(.success(()))
         }
     }
     
-    private func stopMonitoring(_ region: CLRegion) {
-        locationManagerDelegate.locationManager.stopMonitoring(for: region)
-        NativeGeofencePersistence.removeRegionCallbackHandle(id: region.identifier)
+    private func stopMonitoring(id: String) {
+        // iOS identifies the region to stop monitoring by its type and identifier, so there is no need to look it up.
+        locationManagerDelegate.locationManager.stopMonitoring(
+            for: CLCircularRegion(center: CLLocationCoordinate2D(), radius: 1, identifier: id)
+        )
+        NativeGeofencePersistence.removeRegionCallbackHandle(id: id)
     }
     
     /// Reads the monitored regions off the main thread, and calls the completion on it. The read waits for a synchronous

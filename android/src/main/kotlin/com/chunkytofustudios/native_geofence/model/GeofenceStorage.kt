@@ -5,7 +5,7 @@ import com.chunkytofustudios.native_geofence.generated.GeofenceWire
 import kotlinx.serialization.Serializable
 
 @Serializable
-class GeofenceStorage(
+data class GeofenceStorage(
     private val id: String,
     private val location: LocationStorage,
     private val radiusMeters: Double,
@@ -15,7 +15,9 @@ class GeofenceStorage(
     private val callbackHandle: Long,
     // When the geofence expires, in milliseconds since the epoch. Null if it never expires, or if it
     // was saved by a version of the plugin before 1.6.0.
-    private val expiresAtMillis: Long? = null
+    private val expiresAtMillis: Long? = null,
+    // The last event the geofence triggered, if any.
+    private val lastEvent: GeofenceEvent? = null
 ) {
     companion object {
         fun fromWire(e: GeofenceWire, createdAtMillis: Long): GeofenceStorage {
@@ -36,10 +38,8 @@ class GeofenceStorage(
         return expiresAtMillis != null && nowMillis >= expiresAtMillis
     }
 
-    // If nowMillis is set, the expiration is the time the geofence has left at that time, instead of
-    // the duration it was created with.
-    fun toWire(nowMillis: Long? = null): GeofenceWire {
-        val wire = GeofenceWire(
+    fun toWire(): GeofenceWire {
+        return GeofenceWire(
             id,
             location.toWire(),
             radiusMeters,
@@ -48,11 +48,22 @@ class GeofenceStorage(
             androidSettings.toWire(),
             callbackHandle
         )
-        if (nowMillis == null || expiresAtMillis == null) {
-            return wire
-        }
+    }
+
+    // For re-creating the geofence, which must not change when it expires or repeat an event: the
+    // expiration is the time it has left, and an initial trigger only applies if the geofence has not
+    // reported it yet, e.g. because the user arrived while the device was off.
+    fun toReCreatedWire(nowMillis: Long): GeofenceWire {
+        val wire = toWire()
+        val reported =
+            if (lastEvent == GeofenceEvent.DWELL) setOf(GeofenceEvent.ENTER, GeofenceEvent.DWELL)
+            else setOfNotNull(lastEvent)
         return wire.copy(
-            androidSettings = wire.androidSettings.copy(expirationDurationMillis = expiresAtMillis - nowMillis)
+            androidSettings = wire.androidSettings.copy(
+                initialTriggers = wire.androidSettings.initialTriggers - reported,
+                expirationDurationMillis = expiresAtMillis?.minus(nowMillis)
+                    ?: wire.androidSettings.expirationDurationMillis
+            )
         )
     }
 }

@@ -3,6 +3,7 @@ package com.chunkytofustudios.native_geofence.util
 import android.content.Context
 import android.util.Log
 import com.chunkytofustudios.native_geofence.Constants
+import com.chunkytofustudios.native_geofence.generated.GeofenceEvent
 import com.chunkytofustudios.native_geofence.generated.GeofenceWire
 import com.chunkytofustudios.native_geofence.model.GeofenceStorage
 import kotlinx.serialization.json.Json
@@ -47,6 +48,24 @@ class NativeGeofencePersistence {
             }
         }
 
+        @JvmStatic
+        fun saveLastEvent(context: Context, geofenceIds: List<String>, event: GeofenceEvent) {
+            synchronized(sharedPreferencesLock) {
+                val p = context.getSharedPreferences(Constants.SHARED_PREFERENCES_KEY, Context.MODE_PRIVATE)
+                val editor = p.edit()
+                for (id in geofenceIds) {
+                    val jsonData = p.getString(getGeofenceKey(id), null) ?: continue
+                    try {
+                        val geofenceStorage = Json.decodeFromString<GeofenceStorage>(jsonData).copy(lastEvent = event)
+                        editor.putString(getGeofenceKey(id), Json.encodeToString(geofenceStorage))
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed to parse Geofence ID=${id} from storage. Data=${jsonData}")
+                    }
+                }
+                editor.apply()
+            }
+        }
+
         // Play services silently removes the geofences of an app that is updated or uninstalled, while
         // the saved ones are kept, or restored by Auto Backup. So the saved geofences only count as
         // registered for the app update that registered them.
@@ -75,10 +94,9 @@ class NativeGeofencePersistence {
         }
 
         // Expired geofences are removed from storage, since Android has removed them as well.
-        // With remainingExpiration, each geofence's expiration is the time it has left instead of the
-        // duration it was created with, for re-creating it.
+        // See GeofenceStorage.toReCreatedWire() for forReCreation.
         @JvmStatic
-        fun getAllGeofences(context: Context, remainingExpiration: Boolean = false): List<GeofenceWire> {
+        fun getAllGeofences(context: Context, forReCreation: Boolean = false): List<GeofenceWire> {
             synchronized(sharedPreferencesLock) {
                 val p = context.getSharedPreferences(
                     Constants.SHARED_PREFERENCES_KEY,
@@ -104,7 +122,7 @@ class NativeGeofencePersistence {
                             expiredIds.add(id)
                             continue
                         }
-                        result.add(geofenceStorage.toWire(if (remainingExpiration) nowMillis else null))
+                        result.add(if (forReCreation) geofenceStorage.toReCreatedWire(nowMillis) else geofenceStorage.toWire())
                     } catch (e: Exception) {
                         Log.e(
                             TAG,

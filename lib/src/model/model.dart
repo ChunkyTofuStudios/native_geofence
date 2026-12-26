@@ -89,8 +89,9 @@ class AndroidGeofenceSettings {
   /// For example, listing [GeofenceEvent.enter] here will trigger the Geofence
   /// immediately if the user is already inside the geofence.
   /// Don't worry: This initial trigger only happens when the geofence is
-  /// created and NOT every time the plugin is initialized, or the geofence is
-  /// re-created after e.g. a device reboot.
+  /// created and NOT every time the plugin is initialized. When the geofence is
+  /// re-created, e.g. after a device reboot, it only happens if it differs from
+  /// the last event, e.g. because the user arrived while the device was off.
   final Set<GeofenceEvent> initialTriggers;
 
   /// The geofence will be removed automatically after this period of time.
