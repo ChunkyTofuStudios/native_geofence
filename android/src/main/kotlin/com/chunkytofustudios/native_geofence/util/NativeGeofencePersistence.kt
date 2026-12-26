@@ -47,6 +47,28 @@ class NativeGeofencePersistence {
             }
         }
 
+        // Play services silently removes the geofences of an app that is updated or uninstalled, while
+        // the saved ones are kept, or restored by Auto Backup. So the saved geofences only count as
+        // registered for the app update that registered them.
+        @JvmStatic
+        fun areGeofencesRegistered(context: Context): Boolean {
+            return context.getSharedPreferences(Constants.SHARED_PREFERENCES_KEY, Context.MODE_PRIVATE)
+                .getLong(Constants.GEOFENCES_REGISTERED_BY_KEY, 0) == getLastUpdateTime(context)
+        }
+
+        @JvmStatic
+        fun setGeofencesRegistered(context: Context, registered: Boolean) {
+            context.getSharedPreferences(Constants.SHARED_PREFERENCES_KEY, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(Constants.GEOFENCES_REGISTERED_BY_KEY, if (registered) getLastUpdateTime(context) else 0)
+                .apply()
+        }
+
+        @JvmStatic
+        private fun getLastUpdateTime(context: Context): Long {
+            return context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        }
+
         @JvmStatic
         fun getAllGeofenceIds(context: Context): List<String> {
             return getAllGeofences(context).map { it.id }

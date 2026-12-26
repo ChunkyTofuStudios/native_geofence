@@ -188,10 +188,13 @@ abstract class NativeGeofenceApi {
   @asyncCallback
   void createGeofence({required GeofenceWire geofence});
 
+  @asyncCallback
   void reCreateAfterReboot();
 
+  @asyncCallback
   List<String> getGeofenceIds();
 
+  @asyncCallback
   List<ActiveGeofenceWire> getGeofences();
 
   @asyncCallback

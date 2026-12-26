@@ -45,9 +45,9 @@
 
         <!-- Used by plugin: native_geofence -->
         <receiver android:name="com.chunkytofustudios.native_geofence.receivers.NativeGeofenceBroadcastReceiver"
-                  android:exported="true"/>
+                  android:exported="false"/>
         <receiver android:name="com.chunkytofustudios.native_geofence.receivers.NativeGeofenceRebootBroadcastReceiver"
-                  android:exported="true">
+                  android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"></action>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"></action>

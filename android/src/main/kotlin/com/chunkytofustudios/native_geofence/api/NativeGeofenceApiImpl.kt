@@ -7,12 +7,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.chunkytofustudios.native_geofence.Constants
 import com.chunkytofustudios.native_geofence.generated.ActiveGeofenceWire
 import com.chunkytofustudios.native_geofence.generated.AndroidNotificationSettingsWire
 import com.chunkytofustudios.native_geofence.generated.FlutterError
+import com.chunkytofustudios.native_geofence.generated.GeofenceEvent
 import com.chunkytofustudios.native_geofence.generated.GeofenceWire
 import com.chunkytofustudios.native_geofence.generated.NativeGeofenceApi
 import com.chunkytofustudios.native_geofence.generated.NativeGeofenceErrorCode
@@ -26,6 +29,7 @@ import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.location.GeofenceStatusCodes
 import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
+import kotlin.time.Duration.Companion.seconds
 
 class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
     companion object {
@@ -34,6 +38,11 @@ class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
 
         // Android allows an app to register up to 100 geofences.
         private const val MAX_GEOFENCES = 100
+
+        // How long to wait before re-creating geofences after an app update. Play services can still
+        // remove geofences for about a second after the update, and triggers a false exit event for a
+        // geofence that is added twice at once, e.g. because the app also creates it when it starts.
+        val RE_CREATE_DELAY = 10.seconds
     }
 
     private val geofencingClient = LocationServices.getGeofencingClient(context)
@@ -44,13 +53,31 @@ class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
             .putLong(Constants.CALLBACK_DISPATCHER_HANDLE_KEY, callbackDispatcherHandle)
             .apply()
         Log.d(TAG, "Initialized NativeGeofenceApi.")
+
+        if (NativeGeofencePersistence.areGeofencesRegistered(context)) {
+            return
+        }
+        if (NativeGeofencePersistence.getAllGeofenceIds(context).isEmpty()) {
+            NativeGeofencePersistence.setGeofencesRegistered(context, true)
+            return
+        }
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (!NativeGeofencePersistence.areGeofencesRegistered(context)) {
+                reCreateAfterReboot {}
+            }
+        }, RE_CREATE_DELAY.inWholeMilliseconds)
     }
 
     override fun createGeofence(
         geofence: GeofenceWire,
         callback: (Result<Unit>) -> Unit
     ) {
-        createGeofenceHelper(geofence, true, callback)
+        addGeofences(listOf(geofence), geofence.androidSettings.initialTriggers, geofence.callbackHandle) {
+            if (it.isSuccess) {
+                NativeGeofencePersistence.saveGeofence(context, geofence)
+            }
+            callback(it)
+        }
     }
 
     override fun setAndroidNotificationSettings(settings: AndroidNotificationSettingsWire) {
@@ -58,23 +85,32 @@ class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
         Log.d(TAG, "Saved notification settings.")
     }
 
-    override fun reCreateAfterReboot() {
+    override fun reCreateAfterReboot(callback: (Result<Unit>) -> Unit) {
+        // Set right away, so that initialize() doesn't re-create the geofences at the same time.
+        NativeGeofencePersistence.setGeofencesRegistered(context, true)
         // Re-create geofences with the time they have left, so that they still expire when they were
         // meant to.
         val geofences = NativeGeofencePersistence.getAllGeofences(context, remainingExpiration = true)
-        for (geofence in geofences) {
-            createGeofenceHelper(geofence, false, null)
+        if (geofences.isEmpty()) {
+            callback(Result.success(Unit))
+            return
         }
-        Log.d(TAG, "${geofences.size} geofences re-created.")
+        // Initial triggers are only for newly created geofences.
+        addGeofences(geofences, initialTriggers = emptyList(), callbackHandle = null) {
+            if (it.isFailure) {
+                NativeGeofencePersistence.setGeofencesRegistered(context, false)
+            }
+            callback(it)
+        }
     }
 
-    override fun getGeofenceIds(): List<String> {
-        return NativeGeofencePersistence.getAllGeofenceIds(context)
+    override fun getGeofenceIds(callback: (Result<List<String>>) -> Unit) {
+        callback(Result.success(NativeGeofencePersistence.getAllGeofenceIds(context)))
     }
 
-    override fun getGeofences(): List<ActiveGeofenceWire> {
+    override fun getGeofences(callback: (Result<List<ActiveGeofenceWire>>) -> Unit) {
         val geofences = NativeGeofencePersistence.getAllGeofences(context)
-        return geofences.map { ActiveGeofenceWires.fromGeofenceWire(it) }.toList()
+        callback(Result.success(geofences.map { ActiveGeofenceWires.fromGeofenceWire(it) }))
     }
 
     override fun removeGeofenceById(id: String, callback: (Result<Unit>) -> Unit) {
@@ -148,91 +184,68 @@ class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
     }
 
     @SuppressLint("MissingPermission")
-    private fun createGeofenceHelper(
-        geofence: GeofenceWire,
-        cache: Boolean,
-        callback: ((Result<Unit>) -> Unit)?
+    private fun addGeofences(
+        geofences: List<GeofenceWire>,
+        initialTriggers: List<GeofenceEvent>,
+        callbackHandle: Long?,
+        callback: (Result<Unit>) -> Unit
     ) {
-        // We try to create the Geofence without checking for permissions.
+        val ids = geofences.map { it.id }
+        // We try to create the Geofences without checking for permissions.
         // Only if creation fails we will alert the Flutter plugin of the permission issue.
         geofencingClient.addGeofences(
             GeofencingRequest.Builder().apply {
-                setInitialTrigger(GeofenceEvents.createMask(geofence.androidSettings.initialTriggers))
-                addGeofence(GeofenceWires.toGeofence(geofence))
+                setInitialTrigger(GeofenceEvents.createMask(initialTriggers))
+                addGeofences(geofences.map { GeofenceWires.toGeofence(it) })
             }.build(),
-            getGeofencePendingIndent(context, geofence.callbackHandle)
+            getGeofencePendingIndent(context, callbackHandle)
         ).run {
             addOnSuccessListener {
-                if (cache) {
-                    NativeGeofencePersistence.saveGeofence(context, geofence)
-                }
-                Log.d(TAG, "Successfully added Geofence ID=${geofence.id}.")
-                callback?.invoke(Result.success(Unit))
+                Log.d(TAG, "Successfully added Geofence IDs=$ids.")
+                callback(Result.success(Unit))
             }
             addOnFailureListener {
-                Log.e(TAG, "Failed to add Geofence ID=${geofence.id}: $it")
-
-                if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
-                    != PackageManager.PERMISSION_GRANTED) {
-                    Log.e(TAG, "Lacking permission: ACCESS_FINE_LOCATION")
-                    callback?.invoke(
-                        Result.failure(
-                            FlutterError(
-                                NativeGeofenceErrorCode.MISSING_LOCATION_PERMISSION.raw.toString(),
-                                "The ACCESS_FINE_LOCATION needs to be granted in order to setup geofences."
-                            )
-                        )
-                    )
-                    return@addOnFailureListener
-                }
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    if (ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.ACCESS_BACKGROUND_LOCATION
-                        )
-                        != PackageManager.PERMISSION_GRANTED
-                    ) {
-                        Log.e(TAG, "Running on API ${Build.VERSION.SDK_INT} and lacking permission: ACCESS_BACKGROUND_LOCATION")
-                        callback?.invoke(
-                            Result.failure(
-                                FlutterError(
-                                    NativeGeofenceErrorCode.MISSING_BACKGROUND_LOCATION_PERMISSION.raw.toString(),
-                                    "The ACCESS_BACKGROUND_LOCATION needs to be granted in order to setup geofences.",
-                                    "Running on Android API ${Build.VERSION.SDK_INT}."
-                                )
-                            )
-                        )
-                        return@addOnFailureListener
-                    }
-                }
-
-                if (isGeofenceLimitExceeded(it, geofence.id)) {
-                    callback?.invoke(
-                        Result.failure(
-                            FlutterError(
-                                NativeGeofenceErrorCode.GEOFENCE_LIMIT_EXCEEDED.raw.toString(),
-                                "Android allows an app to register up to $MAX_GEOFENCES geofences.",
-                                it.toString()
-                            )
-                        )
-                    )
-                    return@addOnFailureListener
-                }
-
-                callback?.invoke(
-                    Result.failure(
-                        FlutterError(
-                            NativeGeofenceErrorCode.PLUGIN_INTERNAL.raw.toString(),
-                            it.toString()
-                        )
-                    )
-                )
+                Log.e(TAG, "Failed to add Geofence IDs=$ids: $it")
+                callback(Result.failure(getAddGeofencesError(it, ids)))
             }
         }
     }
 
-    private fun isGeofenceLimitExceeded(error: Exception, geofenceId: String): Boolean {
+    private fun getAddGeofencesError(error: Exception, geofenceIds: List<String>): FlutterError {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.e(TAG, "Lacking permission: ACCESS_FINE_LOCATION")
+            return FlutterError(
+                NativeGeofenceErrorCode.MISSING_LOCATION_PERMISSION.raw.toString(),
+                "The ACCESS_FINE_LOCATION needs to be granted in order to setup geofences."
+            )
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            && ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.e(TAG, "Running on API ${Build.VERSION.SDK_INT} and lacking permission: ACCESS_BACKGROUND_LOCATION")
+            return FlutterError(
+                NativeGeofenceErrorCode.MISSING_BACKGROUND_LOCATION_PERMISSION.raw.toString(),
+                "The ACCESS_BACKGROUND_LOCATION needs to be granted in order to setup geofences.",
+                "Running on Android API ${Build.VERSION.SDK_INT}."
+            )
+        }
+
+        if (isGeofenceLimitExceeded(error, geofenceIds)) {
+            return FlutterError(
+                NativeGeofenceErrorCode.GEOFENCE_LIMIT_EXCEEDED.raw.toString(),
+                "Android allows an app to register up to $MAX_GEOFENCES geofences.",
+                error.toString()
+            )
+        }
+
+        return FlutterError(NativeGeofenceErrorCode.PLUGIN_INTERNAL.raw.toString(), error.toString())
+    }
+
+    private fun isGeofenceLimitExceeded(error: Exception, geofenceIds: List<String>): Boolean {
         if ((error as? ApiException)?.statusCode == GeofenceStatusCodes.GEOFENCE_TOO_MANY_GEOFENCES) {
             return true
         }
@@ -242,6 +255,6 @@ class NativeGeofenceApiImpl(private val context: Context) : NativeGeofenceApi {
             return true
         }
         // In case that wording changes, also check how many geofences are registered.
-        return NativeGeofencePersistence.getAllGeofenceIds(context).count { it != geofenceId } >= MAX_GEOFENCES
+        return NativeGeofencePersistence.getAllGeofenceIds(context).union(geofenceIds).size > MAX_GEOFENCES
     }
 }

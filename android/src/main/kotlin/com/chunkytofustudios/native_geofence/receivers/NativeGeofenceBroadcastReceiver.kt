@@ -17,6 +17,7 @@ import com.chunkytofustudios.native_geofence.util.ActiveGeofenceWires
 import com.chunkytofustudios.native_geofence.util.GeofenceEvents
 import com.chunkytofustudios.native_geofence.util.LocationWires
 import com.chunkytofustudios.native_geofence.util.NativeGeofencePersistence
+import com.google.android.gms.location.GeofenceStatusCodes
 import com.google.android.gms.location.GeofencingEvent
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -62,6 +63,11 @@ class NativeGeofenceBroadcastReceiver : BroadcastReceiver() {
         }
         if (geofencingEvent.hasError()) {
             Log.e(TAG, "GeofencingEvent has error Code=${geofencingEvent.errorCode}.")
+            if (geofencingEvent.errorCode == GeofenceStatusCodes.GEOFENCE_NOT_AVAILABLE) {
+                // Play services has removed the geofences, re-create them the next time the app is
+                // initialized.
+                NativeGeofencePersistence.setGeofencesRegistered(context, false)
+            }
             return emptyList()
         }
 
